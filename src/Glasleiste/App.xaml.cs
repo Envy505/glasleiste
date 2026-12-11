@@ -140,10 +140,12 @@ namespace Glasleiste
             add.Click += (_, _) => _main?.AddProgram();
             var reload = new Forms.ToolStripMenuItem("Aus Windows-Taskleiste übernehmen");
             reload.Click += (_, _) => _main?.ImportFromWindows();
+            var uninstall = new Forms.ToolStripMenuItem("Glasleiste vom PC entfernen …");
+            uninstall.Click += (_, _) => Uninstall();
             var quit = new Forms.ToolStripMenuItem("Beenden");
             quit.Click += (_, _) => Quit();
 
-            _tray.ContextMenuStrip.Items.AddRange(new Forms.ToolStripItem[] { version, new Forms.ToolStripSeparator(), add, reload, new Forms.ToolStripSeparator(), hide, mag, autostart, new Forms.ToolStripSeparator(), autoUpdate, checkNow, new Forms.ToolStripSeparator(), quit });
+            _tray.ContextMenuStrip.Items.AddRange(new Forms.ToolStripItem[] { version, new Forms.ToolStripSeparator(), add, reload, new Forms.ToolStripSeparator(), hide, mag, autostart, new Forms.ToolStripSeparator(), autoUpdate, checkNow, new Forms.ToolStripSeparator(), uninstall, quit });
         }
 
         public void Quit()
@@ -156,6 +158,32 @@ namespace Glasleiste
                 _ownsMutex = false;
             }
             Shutdown();
+        }
+
+        /// <summary>
+        /// Entfernt alle Spuren: Autostart-Eintrag, Einstellungen, Update-Dateien.
+        /// Die Windows-Taskleiste wird wie vorher eingestellt. Nur die .exe selbst musst du danach löschen.
+        /// </summary>
+        public void Uninstall()
+        {
+            var answer = MessageBox.Show(
+                "Glasleiste wird beendet und alle Einstellungen werden gelöscht.\n\n" +
+                "Deine normale Windows-Taskleiste kommt genau so zurück, wie sie vorher war. " +
+                "Danach kannst du die Datei Glasleiste.exe einfach löschen.\n\nJetzt entfernen?",
+                "Glasleiste entfernen", MessageBoxButton.YesNo, MessageBoxImage.Question);
+            if (answer != MessageBoxResult.Yes) return;
+
+            try { Autostart.Set(false); } catch (Exception ex) { Log("Autostart entfernen: " + ex.Message); }
+            Settings.HideWindowsTaskbar = false;
+            RestoreTaskbar();
+            Quit();
+            try { if (Directory.Exists(Settings.Folder)) Directory.Delete(Settings.Folder, true); } catch { }
+            string? exe = Environment.ProcessPath;
+            if (exe != null)
+            {
+                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", "/select,\"" + exe + "\"") { UseShellExecute = true }); }
+                catch { }
+            }
         }
 
         protected override void OnExit(ExitEventArgs e)

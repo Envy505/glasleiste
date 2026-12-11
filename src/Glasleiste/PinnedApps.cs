@@ -78,26 +78,108 @@ namespace Glasleiste
             return new PinnedApp { Item = item, TargetExe = target, Icon = Native.GetShellIcon(item.Path, 64) };
         }
 
-        /// <summary>Übernimmt die Programme, die in der normalen Windows-Taskleiste angeheftet sind.</summary>
+        /// <summary>
+        /// Übernimmt die Programme aus der normalen Windows-Taskleiste, in derselben Reihenfolge,
+        /// auch Store-Apps (WhatsApp, Xbox usw.). Es wird dort nur gelesen, nie etwas verändert.
+        /// </summary>
         public static List<PinnedItem> ImportFromWindowsTaskbar()
         {
             var items = new List<PinnedItem>();
-            string explorer = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
-            items.Add(new PinnedItem { Name = "Datei-Explorer", Path = explorer });
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            void Add(string name, string path)
+            {
+                if (seen.Add(path)) items.Add(new PinnedItem { Name = name, Path = path });
+            }
+
+            // Angeheftete Verknüpfungen (normale Programme)
+            var links = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             try
             {
                 if (Directory.Exists(PinnedFolder))
-                {
                     foreach (var lnk in Directory.GetFiles(PinnedFolder, "*.lnk").OrderBy(File.GetCreationTime))
-                    {
-                        string? target = ResolveShortcut(lnk);
-                        if (target != null && System.IO.Path.GetFileName(target).Equals("explorer.exe", StringComparison.OrdinalIgnoreCase)) continue;
-                        items.Add(new PinnedItem { Name = System.IO.Path.GetFileNameWithoutExtension(lnk), Path = lnk });
-                    }
+                        links[System.IO.Path.GetFileName(lnk)] = lnk;
+            }
+            catch (Exception ex) { App.Log("Taskleiste lesen: " + ex.Message); }
+
+            // Reihenfolge und Store-Apps stehen in der Registry unter "Taskband\Favorites"
+            Dictionary<string, string>? storeNames = null;
+            foreach (var token in ReadTaskbandTokens())
+            {
+                if (token.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (links.TryGetValue(System.IO.Path.GetFileName(token), out var lnk))
+                        Add(System.IO.Path.GetFileNameWithoutExtension(lnk), lnk);
+                }
+                else
+                {
+                    storeNames ??= ListAllApps().Where(a => a.Path.StartsWith("shell:", StringComparison.OrdinalIgnoreCase))
+                        .GroupBy(a => a.Path, StringComparer.OrdinalIgnoreCase)
+                        .ToDictionary(g => g.Key, g => g.First().Name, StringComparer.OrdinalIgnoreCase);
+                    string path = "shell:AppsFolder\\" + token;
+                    // Nur Apps übernehmen, die wirklich installiert sind
+                    if (storeNames.TryGetValue(path, out var name)) Add(name, path);
                 }
             }
-            catch (Exception ex) { App.Log("Taskleiste übernehmen: " + ex.Message); }
+
+            // Verknüpfungen, die in der Registry nicht gefunden wurden, hinten anhängen
+            foreach (var lnk in links.Values) Add(System.IO.Path.GetFileNameWithoutExtension(lnk), lnk);
+
+            // Datei-Explorer, falls er fehlt
+            bool hasExplorer = items.Any(i =>
+            {
+                string? t = i.Path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) ? ResolveShortcut(i.Path) : i.Path;
+                return t != null && System.IO.Path.GetFileName(t).Equals("explorer.exe", StringComparison.OrdinalIgnoreCase);
+            });
+            if (!hasExplorer)
+            {
+                string explorer = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+                items.Insert(0, new PinnedItem { Name = "Datei-Explorer", Path = explorer });
+            }
             return items;
+        }
+
+        private static readonly System.Text.RegularExpressions.Regex AumidPattern =
+            new(@"[A-Za-z0-9][A-Za-z0-9.\-]*_[a-z0-9]{13}![A-Za-z0-9._\-]+", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+        /// <summary>Liest der Reihe nach Verknüpfungsnamen und Store-App-Kennungen aus dem Taskleisten-Speicher.</summary>
+        private static List<string> ReadTaskbandTokens()
+        {
+            var tokens = new List<string>();
+            try
+            {
+                using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Taskband");
+                if (key?.GetValue("Favorites") is not byte[] blob) return tokens;
+
+                // Lesbare Texte (UTF-16) aus den Daten ziehen, in ihrer Reihenfolge
+                var sb = new StringBuilder();
+                void Flush()
+                {
+                    if (sb.Length >= 4)
+                    {
+                        string text = sb.ToString();
+                        foreach (System.Text.RegularExpressions.Match m in AumidPattern.Matches(text)) tokens.Add(m.Value);
+                        if (text.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)) tokens.Add(text);
+                    }
+                    sb.Clear();
+                }
+                for (int i = 0; i + 1 < blob.Length; i += 2)
+                {
+                    char c = (char)(blob[i] | (blob[i + 1] << 8));
+                    if (c >= 0x20 && c < 0xD800 && !char.IsControl(c)) sb.Append(c);
+                    else Flush();
+                }
+                Flush();
+                // Gleiches nochmal um ein Byte versetzt, falls Texte an ungeraden Stellen beginnen
+                for (int i = 1; i + 1 < blob.Length; i += 2)
+                {
+                    char c = (char)(blob[i] | (blob[i + 1] << 8));
+                    if (c >= 0x20 && c < 0xD800 && !char.IsControl(c)) sb.Append(c);
+                    else Flush();
+                }
+                Flush();
+            }
+            catch (Exception ex) { App.Log("Taskband lesen: " + ex.Message); }
+            return tokens;
         }
 
         /// <summary>Alle Apps auf dem PC, wie im Startmenü unter „Alle Apps“ (auch Store-Apps).</summary>
