@@ -82,9 +82,9 @@ namespace Glasleiste
             _updateTimer.Start();
         }
 
-        private async System.Threading.Tasks.Task CheckForUpdate(bool manual)
+        public async System.Threading.Tasks.Task<string> CheckForUpdate(bool manual)
         {
-            if (_updating) return;
+            if (_updating) return "Suche läuft schon …";
             _updating = true;
             try
             {
@@ -93,10 +93,12 @@ namespace Glasleiste
                 {
                     ShowBalloon("Glasleiste wird aktualisiert", $"Version {result.NewVersion} wird installiert. Die Leiste startet gleich neu.");
                     await System.Threading.Tasks.Task.Delay(3000);
-                    if (Updater.Apply(result.ReadyFile)) Quit();
-                    else ShowBalloon("Update hat nicht geklappt", "Lade die neue Version selbst bei GitHub herunter.");
+                    if (Updater.Apply(result.ReadyFile)) { Quit(); return "Wird aktualisiert …"; }
+                    ShowBalloon("Update hat nicht geklappt", "Lade die neue Version selbst bei GitHub herunter.");
+                    return "Update hat nicht geklappt.";
                 }
-                else if (manual) ShowBalloon("Glasleiste", result.Message);
+                if (manual) ShowBalloon("Glasleiste", result.Message);
+                return result.Message;
             }
             finally { _updating = false; }
         }

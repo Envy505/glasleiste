@@ -15,6 +15,8 @@ namespace Glasleiste
         public string Mode { get; set; } = "glas";
         public double GlowStrength { get; set; } = 0.8; // 0 .. 1
         public double GlassTint { get; set; } = 0.5;    // 0 .. 1
+        public string GlassStyle { get; set; } = "fluessig"; // "fluessig" oder "matt"
+        public bool AutoHide { get; set; } = true;
         public double MagnifyStrength { get; set; } = 0.6; // 0.1 .. 1.0
         public string Accent { get; set; } = "#7CF0B4";
         public List<string> ShelfFiles { get; set; } = new();

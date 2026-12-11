@@ -28,9 +28,24 @@ namespace Glasleiste
             {
                 _hwnd = new WindowInteropHelper(this).Handle;
                 Native.MakeToolWindow(_hwnd, true);
-                // Leicht dunkle Tönung (Format AABBGGRR)
-                Native.EnableBlur(_hwnd, true, 0x26140F0A);
+                SetMatt(App.Settings.GlassStyle == "matt");
             };
+        }
+
+        /// <summary>Mattglas = dichter und dunkler getönt, flüssiges Glas = klarer.</summary>
+        public void SetMatt(bool matt)
+        {
+            if (_hwnd == IntPtr.Zero) return;
+            // Tönung im Format AABBGGRR
+            Native.EnableBlur(_hwnd, true, matt ? 0x99201A14u : 0x26140F0Au);
+        }
+
+        /// <summary>Glas aus dem Bild schieben (während die Leiste versteckt ist).</summary>
+        public void Park()
+        {
+            if (_hwnd == IntPtr.Zero) return;
+            Native.SetWindowPos(_hwnd, IntPtr.Zero, -32000, -32000, _w, _h, Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
+            _x = -32000; _y = -32000;
         }
 
         /// <summary>Position und Größe in echten Bildschirm-Pixeln.</summary>

@@ -5,7 +5,7 @@
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         ShowInTaskbar="False" ShowActivated="False" Topmost="True" ResizeMode="NoResize"
         FontFamily="{StaticResource UiFont}" Foreground="#EEF2F8"
-        UseLayoutRounding="True" SizeToContent="WidthAndHeight">
+        UseLayoutRounding="True" SizeToContent="Height">
 
     <Window.Resources>
         <!-- Runde Glas-Schaltfläche ohne Windows-Standardrahmen -->
@@ -73,6 +73,27 @@
             </Style.Triggers>
         </Style>
 
+        <Style TargetType="ToggleButton">
+            <Setter Property="Foreground" Value="#EEF2F8"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="B" CornerRadius="10" Background="#14FFFFFF" BorderBrush="#26FFFFFF" BorderThickness="1" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="B" Property="Background" Value="#33FFFFFF"/>
+                                <Setter TargetName="B" Property="BorderBrush" Value="#CCFFFFFF"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <Style x:Key="SetLabel" TargetType="TextBlock">
             <Setter Property="Foreground" Value="#EEF2F8"/>
             <Setter Property="FontSize" Value="13"/>
@@ -89,8 +110,11 @@
     </Window.Resources>
 
     <!-- Ränder geben Platz für vergrößerte Symbole und das Leuchten -->
-    <Grid x:Name="Root" Margin="90,56,90,12">
-        <Grid x:Name="BarHost">
+    <Grid x:Name="Root" Margin="0,56,0,12">
+        <Grid.RenderTransform>
+            <TranslateTransform x:Name="SlideT"/>
+        </Grid.RenderTransform>
+        <Grid x:Name="BarHost" HorizontalAlignment="Center" VerticalAlignment="Bottom">
 
             <!-- Leuchten außerhalb der Leiste, folgt der Maus -->
             <Canvas x:Name="HaloLayer" IsHitTestVisible="False" ClipToBounds="False">
@@ -133,16 +157,11 @@
                             <Ellipse Width="3" Height="3" Fill="White" Margin="0,1"/>
                         </StackPanel>
                     </Button>
-                    <!-- Start -->
-                    <Button x:Name="StartButton" Style="{StaticResource IconButton}" Width="44" Height="44"
-                            ToolTip="Start" Click="Start_Click" Margin="0,0,3,0">
-                        <Path Data="M3,3 h8 v8 h-8 z M13,3 h8 v8 h-8 z M3,13 h8 v8 h-8 z M13,13 h8 v8 h-8 z"
-                              Stroke="#EEF2F8" StrokeThickness="1.6" Width="22" Height="22" Stretch="Uniform"/>
-                    </Button>
-
+                    <!-- Start-Knopf und Programme werden im Code gefüllt (Start ist immer ganz links) -->
                     <!-- Angeheftete Programme (werden im Code gefüllt) -->
                     <StackPanel x:Name="AppsPanel" Orientation="Horizontal" VerticalAlignment="Bottom"
                                 MouseMove="Apps_MouseMove" MouseLeave="Apps_MouseLeave" Background="Transparent"
+                                PreviewMouseMove="Apps_PreviewMouseMove" PreviewMouseLeftButtonUp="Apps_PreviewMouseUp"
                                 AllowDrop="True" Drop="Apps_Drop"/>
 
                     <Rectangle Width="1" Height="28" Fill="#2EFFFFFF" Margin="6,0"/>
@@ -207,7 +226,8 @@
                     </Border>
 
                     <!-- Uhr -->
-                    <Border Style="{StaticResource Pill}" Padding="14,0" Margin="3,0,0,0">
+                    <Border x:Name="ClockPill" Style="{StaticResource Pill}" Padding="14,0" Margin="3,0,0,0" Cursor="Hand"
+                            MouseLeftButtonUp="Clock_Click" ToolTip="Kalender">
                         <StackPanel VerticalAlignment="Center">
                             <TextBlock x:Name="ClockTime" FontSize="14" FontWeight="SemiBold" HorizontalAlignment="Center"/>
                             <TextBlock x:Name="ClockDate" FontSize="11.5" Foreground="#99A3B5" HorizontalAlignment="Center"/>
@@ -233,7 +253,7 @@
             </Border>
 
             <!-- Glanz innen: oben heller, dazu ein Lichtfleck an der Maus -->
-            <Border CornerRadius="22" IsHitTestVisible="False">
+            <Border x:Name="Gloss" CornerRadius="22" IsHitTestVisible="False">
                 <Border.Background>
                     <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
                         <GradientStop Color="#30FFFFFF" Offset="0"/>
@@ -249,6 +269,50 @@
                     </RadialGradientBrush>
                 </Border.Background>
             </Border>
+
+            <!-- Kalender -->
+            <Popup x:Name="CalendarPopup" PlacementTarget="{Binding ElementName=ClockPill}" Placement="Top"
+                   VerticalOffset="-14" HorizontalOffset="-230" AllowsTransparency="True" StaysOpen="False">
+                <Border x:Name="CalCard" Width="320" CornerRadius="22" Padding="18,14,18,16" BorderThickness="1"
+                        RenderTransformOrigin="0.85,1">
+                    <Border.RenderTransform>
+                        <ScaleTransform x:Name="CalScale" ScaleX="1" ScaleY="1"/>
+                    </Border.RenderTransform>
+                    <Border.Background>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Color="#F21E2433" Offset="0"/>
+                            <GradientStop Color="#F2111520" Offset="1"/>
+                        </LinearGradientBrush>
+                    </Border.Background>
+                    <Border.BorderBrush>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Color="#80FFFFFF" Offset="0"/>
+                            <GradientStop Color="#14FFFFFF" Offset="1"/>
+                        </LinearGradientBrush>
+                    </Border.BorderBrush>
+                    <StackPanel>
+                        <TextBlock x:Name="CalToday" FontSize="13" Foreground="#99A3B5"/>
+                        <DockPanel Margin="0,2,0,10">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="30" Height="30" Click="CalNext_Click" ToolTip="Nächster Monat">
+                                <Path Data="M9,5 L16,12 L9,19" Stroke="#EEF2F8" StrokeThickness="2" Width="10" Height="12" Stretch="Uniform"/>
+                            </Button>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="30" Height="30" Click="CalPrev_Click" ToolTip="Vorheriger Monat">
+                                <Path Data="M15,5 L8,12 L15,19" Stroke="#EEF2F8" StrokeThickness="2" Width="10" Height="12" Stretch="Uniform"/>
+                            </Button>
+                            <TextBlock x:Name="CalMonth" FontSize="20" FontWeight="SemiBold" Foreground="#EEF2F8" VerticalAlignment="Center"
+                                       Cursor="Hand" MouseLeftButtonUp="CalMonth_Click" ToolTip="Zurück zu heute"/>
+                        </DockPanel>
+                        <UniformGrid x:Name="CalHead" Columns="7" Margin="0,0,0,4"/>
+                        <Grid ClipToBounds="True">
+                            <UniformGrid x:Name="CalGrid" Columns="7" Rows="6">
+                                <UniformGrid.RenderTransform>
+                                    <TranslateTransform x:Name="CalSlide"/>
+                                </UniformGrid.RenderTransform>
+                            </UniformGrid>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+            </Popup>
 
             <!-- Einstellungen -->
             <Popup x:Name="SettingsPopup" PlacementTarget="{Binding ElementName=SettingsButton}" Placement="Top"
@@ -275,6 +339,12 @@
                         <TextBlock Text="Leuchtfarbe" Style="{StaticResource SetLabel}"/>
                         <StackPanel x:Name="ColorPanel" Orientation="Horizontal" Margin="0,4,0,0"/>
 
+                        <TextBlock Text="Glas-Stil" Style="{StaticResource SetLabel}"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                            <ToggleButton x:Name="StyleLiquid" Content="Flüssiges Glas" Padding="12,6" Margin="0,0,8,0" Click="StyleLiquid_Click"/>
+                            <ToggleButton x:Name="StyleMatt" Content="Mattglas" Padding="12,6" Click="StyleMatt_Click"/>
+                        </StackPanel>
+
                         <TextBlock Text="Glas-Helligkeit" Style="{StaticResource SetLabel}"/>
                         <Slider x:Name="TintSlider" Minimum="0" Maximum="1" SmallChange="0.05" LargeChange="0.1" ValueChanged="TintSlider_Changed"/>
 
@@ -282,9 +352,14 @@
                         <Slider x:Name="MagSlider" Minimum="0" Maximum="1" SmallChange="0.05" LargeChange="0.1" ValueChanged="MagSlider_Changed"/>
                         <TextBlock Text="Ganz links = aus" Foreground="#99A3B5" FontSize="11.5"/>
 
-                        <CheckBox x:Name="AutostartBox" Content="Mit Windows starten" Foreground="#EEF2F8" Margin="0,14,0,0" Click="Autostart_Click"/>
+                        <CheckBox x:Name="AutoHideBox" Content="Ausblenden, aufploppen am unteren Rand" Foreground="#EEF2F8" Margin="0,14,0,0" Click="AutoHide_Click"/>
+                        <CheckBox x:Name="AutostartBox" Content="Mit Windows starten" Foreground="#EEF2F8" Margin="0,8,0,0" Click="Autostart_Click"/>
                         <CheckBox x:Name="UpdateBox" Content="Automatisch aktualisieren" Foreground="#EEF2F8" Margin="0,8,0,0" Click="Update_Click"/>
-                        <TextBlock x:Name="VersionText" Foreground="#99A3B5" FontSize="11.5" Margin="0,12,0,0"/>
+                        <DockPanel Margin="0,14,0,0">
+                            <ToggleButton x:Name="UpdateNow" DockPanel.Dock="Right" Content="Nach Updates suchen" Padding="12,6" Click="UpdateNow_Click"/>
+                            <TextBlock x:Name="VersionText" Foreground="#99A3B5" FontSize="11.5" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <TextBlock x:Name="UpdateStatus" Foreground="#99A3B5" FontSize="11.5" Margin="0,6,0,0" TextWrapping="Wrap"/>
                     </StackPanel>
                 </Border>
             </Popup>

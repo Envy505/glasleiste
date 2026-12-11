@@ -40,6 +40,13 @@ Damit der Austausch klappt, leg die `Glasleiste.exe` am besten in einen eigenen 
 
 ## Bedienen
 
+- **Klick auf eine App:** Ist sie schon offen, kommt ihr Fenster nach vorne (oder wird verkleinert, wenn es schon vorne ist). Sonst wird sie gestartet.
+- **Drüberfahren:** Nach einem kurzen Moment erscheint eine Vorschau der offenen Fenster. Klick auf eine Vorschau holt das Fenster, das ✕ schließt es.
+- **Rechtsklick auf eine App:** Neues Fenster, Liste der offenen Fenster, Fenster schließen, verschieben, entfernen.
+- **Sortieren:** Symbol gedrückt halten und nach links oder rechts ziehen. Der Start-Knopf bleibt immer links.
+- **Uhr anklicken:** Kalender.
+- **Ausblenden:** Die Leiste versteckt sich und ploppt auf, wenn du mit der Maus an den unteren Bildschirmrand gehst (nicht in Vollbild-Spielen). Abschaltbar in den Einstellungen.
+
 - **Rechtsklick auf die Leiste**: Programme neu laden, Vergrößern an/aus, Beenden
 - **Symbol unten rechts im Infobereich** (neben WLAN und Lautstärke, eventuell hinter dem Pfeil ^): Windows-Taskleiste ausblenden an/aus, Mit Windows starten, Beenden
 - Die Glasleiste ersetzt die Windows-Taskleiste komplett, die alte kommt auch am unteren Rand nicht mehr hoch.
