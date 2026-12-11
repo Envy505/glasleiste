@@ -42,7 +42,10 @@ Damit der Austausch klappt, leg die `Glasleiste.exe` am besten in einen eigenen 
 
 - **Rechtsklick auf die Leiste**: Programme neu laden, Vergrößern an/aus, Beenden
 - **Symbol unten rechts im Infobereich** (neben WLAN und Lautstärke, eventuell hinter dem Pfeil ^): Windows-Taskleiste ausblenden an/aus, Mit Windows starten, Beenden
-- Die normale Windows-Taskleiste wird automatisch ausgeblendet. Wenn du mit der Maus ganz an den unteren Rand gehst, kommt sie trotzdem kurz hoch (z. B. für WLAN und Lautstärke). Beim Beenden wird alles wieder wie vorher eingestellt.
+- Die Glasleiste ersetzt die Windows-Taskleiste komplett, die alte kommt auch am unteren Rand nicht mehr hoch.
+- **Umschalten:** Der winzige Punkt rechts an der Glasleiste wechselt zur normalen Windows-Leiste. Dort sitzt dann unten links ein winziger Punkt, der zurück zur Glasleiste wechselt. Ein Linksklick auf das Symbol im Infobereich schaltet auch um.
+- **Einstellungen:** Die drei winzigen Punkte links an der Glasleiste. Dort: Leuchtstärke, Leuchtfarbe, Glas-Helligkeit, Vergrößern, Autostart, Updates.
+- Falls die Windows-Leiste nach einem Absturz versteckt bleibt: Glasleiste starten und über den Punkt umschalten, oder im Task-Manager „Windows-Explorer“ neu starten.
 - Beim ersten Start übernimmt die Leiste die angehefteten Programme aus deiner normalen Taskleiste, in derselben Reihenfolge, auch Store-Apps. Später nochmal: Rechtsklick → „Aus Windows-Taskleiste übernehmen“.
 - **Programm hinzufügen:** Rechtsklick auf die Leiste → „Programm hinzufügen …“. Dort sind alle Apps, auch Store-Apps wie WhatsApp, Xbox oder Microsoft Store. Oder zieh eine Verknüpfung bzw. .exe direkt auf die Symbole.
 - **Reihenfolge und Entfernen:** Rechtsklick auf ein Symbol → „Nach links“, „Nach rechts“ oder „Aus der Leiste entfernen“.

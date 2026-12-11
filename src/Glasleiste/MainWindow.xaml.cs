@@ -24,7 +24,11 @@ namespace Glasleiste
         private readonly GlassWindow _glass = new();
         private readonly MediaService _media = new();
         private readonly List<Tile> _tiles = new();
-        private readonly DispatcherTimer _glowTimer = new() { Interval = TimeSpan.FromMilliseconds(16) };
+        // Maus-Abfrage: schnell nur, wenn die Maus in der Nähe ist, sonst ganz gemütlich
+        private readonly DispatcherTimer _glowTimer = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(200) };
+        private bool _animating;
+        private bool _barShown;
+        public bool HiddenForFullscreen => _hiddenForFullscreen;
         private readonly DispatcherTimer _slowTimer = new() { Interval = TimeSpan.FromSeconds(1) };
         private readonly List<Storyboard> _waveAnims = new();
         private IntPtr _hwnd;
@@ -38,6 +42,8 @@ namespace Glasleiste
             public PinnedApp App = null!;
             public Grid Root = null!;
             public ScaleTransform Scale = null!;
+            public TranslateTransform Shift = null!;
+            public int Index;
             public TranslateTransform Hop = null!;
             public Ellipse Dot = null!;
             public double Current = 1, Target = 1;
@@ -47,14 +53,13 @@ namespace Glasleiste
         {
             InitializeComponent();
 
-            // Fenster: ganze Bildschirmbreite, unten. Durchsichtige Stellen lassen Klicks durch.
-            Width = SystemParameters.PrimaryScreenWidth;
-            Height = 220;
-            Left = 0;
-            Top = SystemParameters.PrimaryScreenHeight - Height;
+            // Das Fenster ist nur so groß wie die Leiste (plus etwas Rand) und sitzt unten in der Mitte
+            SizeChanged += (_, _) => Reposition();
 
             _accent = ParseColor(App.Settings.Accent);
             ApplyAccent();
+            ApplyTint();
+            BuildSettings();
 
             _glass.Show();
             Owner = _glass; // so liegt die Leiste immer über dem Glas
@@ -73,7 +78,6 @@ namespace Glasleiste
             _media.Changed += () => Dispatcher.BeginInvoke(new Action(UpdateMedia));
             _ = _media.StartAsync();
 
-            CompositionTarget.Rendering += OnFrame;
             _glowTimer.Tick += (_, _) => UpdateGlow();
             _glowTimer.Start();
             _slowTimer.Tick += (_, _) => OnSlowTick();
@@ -92,9 +96,13 @@ namespace Glasleiste
         {
             var a = _accent;
             HaloStop.Color = Color.FromArgb(0x99, a.R, a.G, a.B);
+            HaloMid.Color = Color.FromArgb(0x33, a.R, a.G, a.B);
+            HaloEnd.Color = Color.FromArgb(0, a.R, a.G, a.B);
+            MediaGlowStop.Color = Color.FromArgb(0x80, a.R, a.G, a.B);
+            MediaGlowEnd.Color = Color.FromArgb(0, a.R, a.G, a.B);
+            foreach (var t in _tiles) t.Dot.Fill = new SolidColorBrush(a);
             RimAccent.Color = Color.FromArgb(0xCC, a.R, a.G, a.B);
             ((GradientStop)RimBrush.GradientStops[2]).Color = Color.FromArgb(0, a.R, a.G, a.B);
-            MediaGlow.Color = a;
             var brush = new SolidColorBrush(a);
             brush.Freeze();
             foreach (var r in new[] { W1, W2, W3, W4 }) r.Fill = brush;
@@ -110,6 +118,7 @@ namespace Glasleiste
             foreach (var app in PinnedApps.Load())
             {
                 var tile = CreateTile(app);
+                tile.Index = _tiles.Count;
                 _tiles.Add(tile);
                 AppsPanel.Children.Add(tile.Root);
             }
@@ -120,6 +129,7 @@ namespace Glasleiste
         {
             var tile = new Tile { App = app };
             tile.Scale = new ScaleTransform(1, 1);
+            tile.Shift = new TranslateTransform();
             tile.Hop = new TranslateTransform();
 
             var img = new Image
@@ -160,7 +170,7 @@ namespace Glasleiste
                 Width = TileSize,
                 Height = TileSize,
                 Margin = new Thickness(TileGap, 0, TileGap, 0),
-                RenderTransform = tile.Scale,
+                RenderTransform = new TransformGroup { Children = { tile.Scale, tile.Shift } },
                 RenderTransformOrigin = new Point(0.5, 1)
             };
             tile.Root.Children.Add(button);
@@ -259,49 +269,89 @@ namespace Glasleiste
 
         private void Apps_MouseMove(object sender, MouseEventArgs e)
         {
-            if (!App.Settings.Magnify) return;
-            double strength = Math.Clamp(App.Settings.MagnifyStrength, 0.1, 1.0);
+            double strength = Math.Clamp(App.Settings.MagnifyStrength, 0, 1.0);
+            if (!App.Settings.Magnify || strength < 0.02) return;
+            // Mit festen Positionen rechnen (ohne Vergrößerung), dann gibt es kein Zittern
+            double x = e.GetPosition(AppsPanel).X;
+            double step = TileSize + 2 * TileGap;
             foreach (var t in _tiles)
             {
-                Point p = e.GetPosition(t.Root);
-                // Abstand vom Mauszeiger zur Mitte des Symbols (unvergrößert gemessen)
-                double d = Math.Abs(p.X - TileSize / 2) * t.Current;
-                double k = Math.Max(0, 1 - d / MagnifyRange);
+                double center = t.Index * step + TileGap + TileSize / 2;
+                double k = Math.Max(0, 1 - Math.Abs(x - center) / MagnifyRange);
                 t.Target = 1 + strength * k * k * (3 - 2 * k);
             }
+            StartAnimating();
         }
 
         private void Apps_MouseLeave(object sender, MouseEventArgs e)
         {
             foreach (var t in _tiles) t.Target = 1;
+            StartAnimating();
+        }
+
+        /// <summary>Animation nur laufen lassen, solange sich etwas bewegt (spart Leistung).</summary>
+        private void StartAnimating()
+        {
+            if (_animating) return;
+            _animating = true;
+            CompositionTarget.Rendering += OnFrame;
         }
 
         private void OnFrame(object? sender, EventArgs e)
         {
-            // Weiches Hin- und Zurückgleiten der Vergrößerung
+            bool moving = false;
+
+            // Weiches Hin- und Zurückgleiten der Vergrößerung. Nur Verschieben und Vergrößern,
+            // keine neue Anordnung: das ist für den PC am billigsten.
             foreach (var t in _tiles)
             {
-                if (Math.Abs(t.Current - t.Target) < 0.001) continue;
-                t.Current += (t.Target - t.Current) * 0.28;
+                if (Math.Abs(t.Current - t.Target) < 0.002) { t.Current = t.Target; continue; }
+                t.Current += (t.Target - t.Current) * 0.3;
+                moving = true;
+            }
+            double total = 0;
+            foreach (var t in _tiles) total += (t.Current - 1) * TileSize;
+            double left = 0;
+            foreach (var t in _tiles)
+            {
+                double extra = (t.Current - 1) * TileSize;
                 t.Scale.ScaleX = t.Scale.ScaleY = t.Current;
-                double extra = (t.Current - 1) * TileSize / 2;
-                t.Root.Margin = new Thickness(TileGap + extra, 0, TileGap + extra, 0);
+                t.Shift.X = left - (total - left - extra); // Nachbarn zur Seite schieben
+                t.Shift.X /= 2;
+                left += extra;
             }
 
             // Rand-Leuchten weich ein- und ausblenden
-            _rimOpacity += (_rimTarget - _rimOpacity) * 0.2;
-            Rim.Opacity = _rimOpacity;
-            Sheen.Opacity = _rimOpacity * 0.8;
-            Halo.Opacity = _rimOpacity * 0.55;
+            if (Math.Abs(_rimTarget - _rimOpacity) > 0.004)
+            {
+                _rimOpacity += (_rimTarget - _rimOpacity) * 0.25;
+                moving = true;
+            }
+            else _rimOpacity = _rimTarget;
+            double g = Math.Clamp(App.Settings.GlowStrength, 0, 1);
+            Rim.Opacity = _rimOpacity * g;
+            Sheen.Opacity = _rimOpacity * 0.8 * g;
+            Halo.Opacity = _rimOpacity * 0.55 * g;
 
-            SyncGlass();
+            if (!moving)
+            {
+                CompositionTarget.Rendering -= OnFrame;
+                _animating = false;
+            }
         }
 
         // ================= Glas hinter der Leiste =================
 
+        private void Reposition()
+        {
+            Left = (SystemParameters.PrimaryScreenWidth - ActualWidth) / 2;
+            Top = SystemParameters.PrimaryScreenHeight - ActualHeight;
+            Dispatcher.BeginInvoke(DispatcherPriority.Render, new Action(SyncGlass));
+        }
+
         private void SyncGlass()
         {
-            if (_hiddenForFullscreen || !Bar.IsVisible) return;
+            if (_hiddenForFullscreen || !_barShown || !Bar.IsVisible) return;
             var source = PresentationSource.FromVisual(Bar);
             if (source?.CompositionTarget == null) return;
             Point topLeft = Bar.PointToScreen(new Point(0, 0));
@@ -312,11 +362,28 @@ namespace Glasleiste
                 (int)Math.Round(Bar.CornerRadius.TopLeft * scale));
         }
 
+        public void ShowBar()
+        {
+            _barShown = true;
+            _glass.Show();
+            Show();
+            Reposition();
+        }
+
+        public void HideBar()
+        {
+            _barShown = false;
+            ShelfPopup.IsOpen = false;
+            SettingsPopup.IsOpen = false;
+            Hide();
+            _glass.Hide();
+        }
+
         // ================= Leuchtender Rand folgt der Maus =================
 
         private void UpdateGlow()
         {
-            if (_hiddenForFullscreen || !Native.GetCursorPos(out var c)) return;
+            if (_hiddenForFullscreen || !_barShown || !Native.GetCursorPos(out var c)) return;
             Point local;
             try { local = Bar.PointFromScreen(new Point(c.X, c.Y)); }
             catch { return; }
@@ -325,8 +392,15 @@ namespace Glasleiste
             double dx = Math.Max(0, Math.Max(-local.X, local.X - w));
             double dy = Math.Max(0, Math.Max(-local.Y, local.Y - h));
             double dist = Math.Sqrt(dx * dx + dy * dy);
-            _rimTarget = Math.Max(0, 1 - dist / 120);
-            if (_rimTarget <= 0 && _rimOpacity < 0.01) return;
+            double target = Math.Max(0, 1 - dist / 120);
+
+            // In der Nähe flüssig (ca. 60 mal pro Sekunde), weit weg nur 5 mal pro Sekunde
+            var wanted = TimeSpan.FromMilliseconds(dist < 200 ? 16 : 200);
+            if (_glowTimer.Interval != wanted) _glowTimer.Interval = wanted;
+
+            if (target <= 0 && _rimOpacity <= 0 && _rimTarget <= 0) return;
+            if (App.Settings.GlowStrength <= 0.01) { _rimTarget = 0; return; }
+            if (Math.Abs(target - _rimTarget) > 0.004) { _rimTarget = target; StartAnimating(); }
 
             RimBrush.Center = local;
             RimBrush.GradientOrigin = local;
@@ -379,15 +453,115 @@ namespace Glasleiste
             if (full && !_hiddenForFullscreen)
             {
                 _hiddenForFullscreen = true;
-                Visibility = Visibility.Hidden;
-                _glass.Visibility = Visibility.Hidden;
+                if (_barShown) { Hide(); _glass.Hide(); }
             }
             else if (!full && _hiddenForFullscreen)
             {
                 _hiddenForFullscreen = false;
-                _glass.Visibility = Visibility.Visible;
-                Visibility = Visibility.Visible;
+                if (_barShown) { _glass.Show(); Show(); Reposition(); }
             }
+        }
+
+        // ================= Einstellungen =================
+
+        private bool _settingsReady;
+        private static readonly string[] Swatches = { "#7CF0B4", "#7FC4FF", "#FF8FB1", "#FFC66B", "#C9A4FF", "#FFFFFF" };
+
+        private void BuildSettings()
+        {
+            foreach (var hex in Swatches)
+            {
+                var c = ParseColor(hex);
+                var b = new Button
+                {
+                    Width = 26, Height = 26, Margin = new Thickness(0, 0, 8, 0), Cursor = Cursors.Hand, Focusable = false,
+                    Template = (ControlTemplate)System.Windows.Markup.XamlReader.Parse(
+                        "<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Button'>" +
+                        "<Border CornerRadius='13' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='2'/></ControlTemplate>"),
+                    Background = new SolidColorBrush(c),
+                    Tag = hex
+                };
+                b.Click += (_, _) =>
+                {
+                    App.Settings.Accent = hex;
+                    App.Settings.Save();
+                    _accent = c;
+                    ApplyAccent();
+                    MarkSwatch();
+                };
+                ColorPanel.Children.Add(b);
+            }
+        }
+
+        private void MarkSwatch()
+        {
+            foreach (Button b in ColorPanel.Children)
+                b.BorderBrush = string.Equals((string)b.Tag, App.Settings.Accent, StringComparison.OrdinalIgnoreCase)
+                    ? Brushes.White : Brushes.Transparent;
+        }
+
+        public void OpenSettings()
+        {
+            _settingsReady = false;
+            GlowSlider.Value = App.Settings.GlowStrength;
+            TintSlider.Value = App.Settings.GlassTint;
+            MagSlider.Value = App.Settings.Magnify ? App.Settings.MagnifyStrength : 0;
+            AutostartBox.IsChecked = Autostart.IsEnabled;
+            UpdateBox.IsChecked = App.Settings.AutoUpdate;
+            VersionText.Text = $"Glasleiste {Updater.Current}";
+            MarkSwatch();
+            _settingsReady = true;
+            SettingsPopup.IsOpen = true;
+        }
+
+        private void Settings_Click(object sender, RoutedEventArgs e)
+        {
+            if (SettingsPopup.IsOpen) SettingsPopup.IsOpen = false;
+            else OpenSettings();
+        }
+
+        private void Switch_Click(object sender, RoutedEventArgs e) => ((App)Application.Current).ToggleMode();
+
+        private void GlowSlider_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (!_settingsReady) return;
+            App.Settings.GlowStrength = e.NewValue;
+            App.Settings.Save();
+            // Kurz zeigen, wie stark es leuchtet
+            _rimTarget = 1;
+            StartAnimating();
+        }
+
+        private void TintSlider_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (!_settingsReady) return;
+            App.Settings.GlassTint = e.NewValue;
+            App.Settings.Save();
+            ApplyTint();
+        }
+
+        private void ApplyTint()
+        {
+            double t = Math.Clamp(App.Settings.GlassTint, 0, 1);
+            Tint1.Color = Color.FromArgb((byte)(10 + 90 * t), 255, 255, 255);
+            Tint2.Color = Color.FromArgb((byte)(2 + 34 * t), 255, 255, 255);
+            Tint3.Color = Color.FromArgb((byte)(6 + 62 * t), 255, 255, 255);
+        }
+
+        private void MagSlider_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (!_settingsReady) return;
+            App.Settings.Magnify = e.NewValue > 0.02;
+            if (App.Settings.Magnify) App.Settings.MagnifyStrength = e.NewValue;
+            App.Settings.Save();
+        }
+
+        private void Autostart_Click(object sender, RoutedEventArgs e) => Autostart.Set(AutostartBox.IsChecked == true);
+
+        private void Update_Click(object sender, RoutedEventArgs e)
+        {
+            App.Settings.AutoUpdate = UpdateBox.IsChecked == true;
+            App.Settings.Save();
         }
 
         // ================= Start =================
@@ -435,6 +609,7 @@ namespace Glasleiste
                 Storyboard.SetTarget(anim, rects[i]);
                 Storyboard.SetTargetProperty(anim, new PropertyPath("RenderTransform.ScaleY"));
                 var sb = new Storyboard();
+                Timeline.SetDesiredFrameRate(sb, 24); // reicht fürs Auge, spart Leistung
                 sb.Children.Add(anim);
                 _waveAnims.Add(sb);
             }
@@ -457,8 +632,8 @@ namespace Glasleiste
                 ? "M6,5 h4 v14 h-4 z M14,5 h4 v14 h-4 z"
                 : "M7,5 L19,12 L7,19 Z");
 
-            var glow = new DoubleAnimation(_media.IsPlaying ? 0.9 : 0, TimeSpan.FromMilliseconds(400));
-            MediaGlow.BeginAnimation(System.Windows.Media.Effects.DropShadowEffect.OpacityProperty, glow);
+            var glow = new DoubleAnimation(_media.IsPlaying ? 0.9 * Math.Max(0.2, App.Settings.GlowStrength) : 0, TimeSpan.FromMilliseconds(400));
+            MediaGlow.BeginAnimation(OpacityProperty, glow);
 
             foreach (var sb in _waveAnims)
             {

@@ -5,7 +5,7 @@
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         ShowInTaskbar="False" ShowActivated="False" Topmost="True" ResizeMode="NoResize"
         FontFamily="{StaticResource UiFont}" Foreground="#EEF2F8"
-        UseLayoutRounding="True">
+        UseLayoutRounding="True" SizeToContent="WidthAndHeight">
 
     <Window.Resources>
         <!-- Runde Glas-Schaltfläche ohne Windows-Standardrahmen -->
@@ -54,6 +54,32 @@
             <Setter Property="VerticalAlignment" Value="Center"/>
         </Style>
 
+        <!-- Fast unsichtbare Mini-Knöpfe (Einstellungen, Umschalten) -->
+        <Style x:Key="MiniButton" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Width" Value="14"/>
+            <Setter Property="Height" Value="44"/>
+            <Setter Property="Opacity" Value="0.28"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="#01000000"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True"><Setter Property="Opacity" Value="0.9"/></Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="SetLabel" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="#EEF2F8"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Margin" Value="0,10,0,2"/>
+        </Style>
+
         <Style x:Key="ShelfAction" TargetType="Button" BasedOn="{StaticResource IconButton}">
             <Setter Property="Background" Value="#1AFFFFFF"/>
             <Setter Property="Padding" Value="10,5"/>
@@ -62,21 +88,20 @@
         </Style>
     </Window.Resources>
 
-    <Grid x:Name="Root">
-        <Grid x:Name="BarHost" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,12">
+    <!-- Ränder geben Platz für vergrößerte Symbole und das Leuchten -->
+    <Grid x:Name="Root" Margin="90,56,90,12">
+        <Grid x:Name="BarHost">
 
             <!-- Leuchten außerhalb der Leiste, folgt der Maus -->
             <Canvas x:Name="HaloLayer" IsHitTestVisible="False" ClipToBounds="False">
-                <Ellipse x:Name="Halo" Width="200" Height="120" Opacity="0">
+                <Ellipse x:Name="Halo" Width="170" Height="90" Opacity="0">
                     <Ellipse.Fill>
                         <RadialGradientBrush>
                             <GradientStop x:Name="HaloStop" Color="#997CF0B4" Offset="0"/>
-                            <GradientStop Color="#007CF0B4" Offset="1"/>
+                            <GradientStop x:Name="HaloMid" Color="#337CF0B4" Offset="0.5"/>
+                            <GradientStop x:Name="HaloEnd" Color="#007CF0B4" Offset="1"/>
                         </RadialGradientBrush>
                     </Ellipse.Fill>
-                    <Ellipse.Effect>
-                        <BlurEffect Radius="18"/>
-                    </Ellipse.Effect>
                 </Ellipse>
             </Canvas>
 
@@ -85,9 +110,9 @@
                     MouseRightButtonUp="Bar_RightClick">
                 <Border.Background>
                     <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                        <GradientStop Color="#38FFFFFF" Offset="0"/>
-                        <GradientStop Color="#12FFFFFF" Offset="0.55"/>
-                        <GradientStop Color="#22FFFFFF" Offset="1"/>
+                        <GradientStop x:Name="Tint1" Color="#38FFFFFF" Offset="0"/>
+                        <GradientStop x:Name="Tint2" Color="#12FFFFFF" Offset="0.55"/>
+                        <GradientStop x:Name="Tint3" Color="#22FFFFFF" Offset="1"/>
                     </LinearGradientBrush>
                 </Border.Background>
                 <Border.BorderBrush>
@@ -100,6 +125,14 @@
                 </Border.BorderBrush>
 
                 <StackPanel x:Name="BarContent" Orientation="Horizontal">
+                    <!-- Mini-Knopf: Einstellungen -->
+                    <Button x:Name="SettingsButton" Style="{StaticResource MiniButton}" Click="Settings_Click" ToolTip="Einstellungen" Margin="0,0,2,0">
+                        <StackPanel>
+                            <Ellipse Width="3" Height="3" Fill="White" Margin="0,1"/>
+                            <Ellipse Width="3" Height="3" Fill="White" Margin="0,1"/>
+                            <Ellipse Width="3" Height="3" Fill="White" Margin="0,1"/>
+                        </StackPanel>
+                    </Button>
                     <!-- Start -->
                     <Button x:Name="StartButton" Style="{StaticResource IconButton}" Width="44" Height="44"
                             ToolTip="Start" Click="Start_Click" Margin="0,0,3,0">
@@ -115,10 +148,16 @@
                     <Rectangle Width="1" Height="28" Fill="#2EFFFFFF" Margin="6,0"/>
 
                     <!-- Musik -->
+                    <Grid>
+                    <Border x:Name="MediaGlow" Margin="-10,-12" CornerRadius="24" Opacity="0" IsHitTestVisible="False">
+                        <Border.Background>
+                            <RadialGradientBrush>
+                                <GradientStop x:Name="MediaGlowStop" Color="#807CF0B4" Offset="0.35"/>
+                                <GradientStop x:Name="MediaGlowEnd" Color="#007CF0B4" Offset="1"/>
+                            </RadialGradientBrush>
+                        </Border.Background>
+                    </Border>
                     <Border x:Name="MediaPill" Style="{StaticResource Pill}" Width="250" Padding="10,0">
-                        <Border.Effect>
-                            <DropShadowEffect x:Name="MediaGlow" Color="#7CF0B4" BlurRadius="24" ShadowDepth="0" Opacity="0"/>
-                        </Border.Effect>
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto"/>
@@ -151,6 +190,7 @@
                             </Border>
                         </Grid>
                     </Border>
+                    </Grid>
 
                     <!-- Ablagefach -->
                     <Border x:Name="ShelfPill" Style="{StaticResource Pill}" Width="150" Padding="10,0" Cursor="Hand"
@@ -173,6 +213,11 @@
                             <TextBlock x:Name="ClockDate" FontSize="11.5" Foreground="#99A3B5" HorizontalAlignment="Center"/>
                         </StackPanel>
                     </Border>
+
+                    <!-- Mini-Knopf: zur Windows-Leiste wechseln -->
+                    <Button Style="{StaticResource MiniButton}" Click="Switch_Click" ToolTip="Zur Windows-Leiste wechseln" Margin="2,0,0,0">
+                        <Ellipse Width="5" Height="5" Fill="White"/>
+                    </Button>
                 </StackPanel>
             </Border>
 
@@ -204,6 +249,45 @@
                     </RadialGradientBrush>
                 </Border.Background>
             </Border>
+
+            <!-- Einstellungen -->
+            <Popup x:Name="SettingsPopup" PlacementTarget="{Binding ElementName=SettingsButton}" Placement="Top"
+                   VerticalOffset="-14" AllowsTransparency="True" StaysOpen="False" PopupAnimation="Fade">
+                <Border Width="300" CornerRadius="18" Padding="16,10,16,16" BorderThickness="1">
+                    <Border.Background>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Color="#F21C2230" Offset="0"/>
+                            <GradientStop Color="#F2121620" Offset="1"/>
+                        </LinearGradientBrush>
+                    </Border.Background>
+                    <Border.BorderBrush>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Color="#66FFFFFF" Offset="0"/>
+                            <GradientStop Color="#14FFFFFF" Offset="1"/>
+                        </LinearGradientBrush>
+                    </Border.BorderBrush>
+                    <StackPanel>
+                        <TextBlock Text="Einstellungen" FontSize="16" FontWeight="SemiBold" Foreground="#EEF2F8" Margin="0,4,0,4"/>
+
+                        <TextBlock Text="Leuchtstärke" Style="{StaticResource SetLabel}"/>
+                        <Slider x:Name="GlowSlider" Minimum="0" Maximum="1" SmallChange="0.05" LargeChange="0.1" ValueChanged="GlowSlider_Changed"/>
+
+                        <TextBlock Text="Leuchtfarbe" Style="{StaticResource SetLabel}"/>
+                        <StackPanel x:Name="ColorPanel" Orientation="Horizontal" Margin="0,4,0,0"/>
+
+                        <TextBlock Text="Glas-Helligkeit" Style="{StaticResource SetLabel}"/>
+                        <Slider x:Name="TintSlider" Minimum="0" Maximum="1" SmallChange="0.05" LargeChange="0.1" ValueChanged="TintSlider_Changed"/>
+
+                        <TextBlock Text="Vergrößern beim Drüberfahren" Style="{StaticResource SetLabel}"/>
+                        <Slider x:Name="MagSlider" Minimum="0" Maximum="1" SmallChange="0.05" LargeChange="0.1" ValueChanged="MagSlider_Changed"/>
+                        <TextBlock Text="Ganz links = aus" Foreground="#99A3B5" FontSize="11.5"/>
+
+                        <CheckBox x:Name="AutostartBox" Content="Mit Windows starten" Foreground="#EEF2F8" Margin="0,14,0,0" Click="Autostart_Click"/>
+                        <CheckBox x:Name="UpdateBox" Content="Automatisch aktualisieren" Foreground="#EEF2F8" Margin="0,8,0,0" Click="Update_Click"/>
+                        <TextBlock x:Name="VersionText" Foreground="#99A3B5" FontSize="11.5" Margin="0,12,0,0"/>
+                    </StackPanel>
+                </Border>
+            </Popup>
 
             <!-- Ablagefach-Fenster -->
             <Popup x:Name="ShelfPopup" PlacementTarget="{Binding ElementName=ShelfPill}" Placement="Top"

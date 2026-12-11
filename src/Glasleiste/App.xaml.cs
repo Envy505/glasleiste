@@ -16,6 +16,8 @@ namespace Glasleiste
         private bool _taskbarChanged;
         private Forms.NotifyIcon? _tray;
         private MainWindow? _main;
+        private MiniSwitch? _mini;
+        private readonly System.Windows.Threading.DispatcherTimer _guard = new() { Interval = TimeSpan.FromSeconds(1) };
         private bool _ownsMutex;
         private bool _updating;
         private readonly System.Windows.Threading.DispatcherTimer _updateTimer = new() { Interval = TimeSpan.FromSeconds(30) };
@@ -56,12 +58,20 @@ namespace Glasleiste
 
             Settings = Settings.Load();
             _taskbarWasAutoHide = Native.GetTaskbarAutoHide();
-            ApplyTaskbarSetting();
 
             _main = new MainWindow();
-            _main.Show();
+            _mini = new MiniSwitch();
+            _mini.Clicked += ToggleMode;
 
             CreateTray();
+            ApplyMode();
+
+            // Windows zeigt seine Leiste manchmal von selbst wieder: jede Sekunde nachsehen
+            _guard.Tick += (_, _) =>
+            {
+                if (Settings.Mode == "glas" && !_main.HiddenForFullscreen && Native.IsTaskbarVisible()) Native.SetTaskbarHidden(true);
+            };
+            _guard.Start();
 
             // Erste Update-Suche 30 Sekunden nach dem Start, danach alle 6 Stunden
             _updateTimer.Tick += async (_, _) =>
@@ -99,21 +109,39 @@ namespace Glasleiste
             _tray.ShowBalloonTip(4000);
         }
 
-        public void ApplyTaskbarSetting()
+        /// <summary>Zwischen Glasleiste und normaler Windows-Leiste umschalten.</summary>
+        public void ToggleMode()
         {
-            if (Settings.HideWindowsTaskbar && !_taskbarWasAutoHide)
+            Settings.Mode = Settings.Mode == "glas" ? "windows" : "glas";
+            Settings.Save();
+            ApplyMode();
+        }
+
+        private void ApplyMode()
+        {
+            if (Settings.Mode == "glas")
             {
-                Native.SetTaskbarAutoHide(true);
+                // Automatisch ausblenden, damit Fenster den ganzen Bildschirm nutzen, und dann ganz verstecken
+                if (!_taskbarWasAutoHide) Native.SetTaskbarAutoHide(true);
+                Native.SetTaskbarHidden(true);
                 _taskbarChanged = true;
+                _mini?.Hide();
+                _main?.ShowBar();
             }
-            else if (!Settings.HideWindowsTaskbar) RestoreTaskbar();
+            else
+            {
+                RestoreTaskbar();
+                _main?.HideBar();
+                _mini?.ShowOnTaskbar();
+            }
         }
 
         private void RestoreTaskbar()
         {
             if (!_taskbarChanged) return;
-            Native.SetTaskbarAutoHide(_taskbarWasAutoHide);
             _taskbarChanged = false;
+            Native.SetTaskbarHidden(false);
+            Native.SetTaskbarAutoHide(_taskbarWasAutoHide);
         }
 
         private void CreateTray()
@@ -125,12 +153,11 @@ namespace Glasleiste
                 Visible = true,
                 ContextMenuStrip = new Forms.ContextMenuStrip()
             };
-            var hide = new Forms.ToolStripMenuItem("Windows-Taskleiste ausblenden") { Checked = Settings.HideWindowsTaskbar, CheckOnClick = true };
-            hide.CheckedChanged += (_, _) => { Settings.HideWindowsTaskbar = hide.Checked; Settings.Save(); ApplyTaskbarSetting(); };
-            var mag = new Forms.ToolStripMenuItem("Symbole beim Drüberfahren vergrößern") { Checked = Settings.Magnify, CheckOnClick = true };
-            mag.CheckedChanged += (_, _) => { Settings.Magnify = mag.Checked; Settings.Save(); };
-            var autostart = new Forms.ToolStripMenuItem("Mit Windows starten") { Checked = Autostart.IsEnabled, CheckOnClick = true };
-            autostart.CheckedChanged += (_, _) => Autostart.Set(autostart.Checked);
+            _tray.MouseClick += (_, ev) => { if (ev.Button == Forms.MouseButtons.Left) ToggleMode(); };
+            var hide = new Forms.ToolStripMenuItem("Zwischen Glasleiste und Windows-Leiste wechseln");
+            hide.Click += (_, _) => ToggleMode();
+            var settings = new Forms.ToolStripMenuItem("Einstellungen …");
+            settings.Click += (_, _) => _main?.OpenSettings();
             var version = new Forms.ToolStripMenuItem($"Glasleiste {Updater.Current}") { Enabled = false };
             var autoUpdate = new Forms.ToolStripMenuItem("Automatisch aktualisieren") { Checked = Settings.AutoUpdate, CheckOnClick = true };
             autoUpdate.CheckedChanged += (_, _) => { Settings.AutoUpdate = autoUpdate.Checked; Settings.Save(); };
@@ -145,7 +172,7 @@ namespace Glasleiste
             var quit = new Forms.ToolStripMenuItem("Beenden");
             quit.Click += (_, _) => Quit();
 
-            _tray.ContextMenuStrip.Items.AddRange(new Forms.ToolStripItem[] { version, new Forms.ToolStripSeparator(), add, reload, new Forms.ToolStripSeparator(), hide, mag, autostart, new Forms.ToolStripSeparator(), autoUpdate, checkNow, new Forms.ToolStripSeparator(), uninstall, quit });
+            _tray.ContextMenuStrip.Items.AddRange(new Forms.ToolStripItem[] { version, new Forms.ToolStripSeparator(), add, reload, new Forms.ToolStripSeparator(), hide, settings, new Forms.ToolStripSeparator(), autoUpdate, checkNow, new Forms.ToolStripSeparator(), uninstall, quit });
         }
 
         public void Quit()
@@ -174,7 +201,6 @@ namespace Glasleiste
             if (answer != MessageBoxResult.Yes) return;
 
             try { Autostart.Set(false); } catch (Exception ex) { Log("Autostart entfernen: " + ex.Message); }
-            Settings.HideWindowsTaskbar = false;
             RestoreTaskbar();
             Quit();
             try { if (Directory.Exists(Settings.Folder)) Directory.Delete(Settings.Folder, true); } catch { }

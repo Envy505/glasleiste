@@ -130,6 +130,34 @@ namespace Glasleiste
         private const uint ABM_GETSTATE = 4, ABM_SETSTATE = 10;
         private const int ABS_AUTOHIDE = 1, ABS_ALWAYSONTOP = 2;
 
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string? name);
+        [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hWnd, int cmd);
+        [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hWnd);
+
+        /// <summary>Alle Windows-Taskleisten (Haupt- und Zweitbildschirme).</summary>
+        private static System.Collections.Generic.List<IntPtr> TaskbarWindows()
+        {
+            var list = new System.Collections.Generic.List<IntPtr>();
+            IntPtr main = FindWindow("Shell_TrayWnd", null);
+            if (main != IntPtr.Zero) list.Add(main);
+            IntPtr h = IntPtr.Zero;
+            while ((h = FindWindowEx(IntPtr.Zero, h, "Shell_SecondaryTrayWnd", null)) != IntPtr.Zero) list.Add(h);
+            return list;
+        }
+
+        /// <summary>Windows-Taskleiste ganz verstecken (true) oder wieder zeigen (false).</summary>
+        public static void SetTaskbarHidden(bool hidden)
+        {
+            foreach (var h in TaskbarWindows()) ShowWindow(h, hidden ? 0 : 5); // 0 = verstecken, 5 = zeigen
+        }
+
+        public static bool IsTaskbarVisible()
+        {
+            foreach (var h in TaskbarWindows()) if (IsWindowVisible(h)) return true;
+            return false;
+        }
+
         public static bool GetTaskbarAutoHide()
         {
             var d = new APPBARDATA { cbSize = Marshal.SizeOf<APPBARDATA>(), hWnd = FindWindow("Shell_TrayWnd", null) };
