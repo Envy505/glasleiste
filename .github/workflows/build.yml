@@ -1,0 +1,53 @@
+name: App bauen
+
+# Baut bei jeder Änderung automatisch die Glasleiste.exe und stellt sie unter "Releases" bereit.
+# Es werden nur Bausteine von GitHub selbst benutzt (keine fremden Erweiterungen).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - ".github/workflows/build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Bauen
+        run: >
+          dotnet publish src/Glasleiste/Glasleiste.csproj -c Release -r win-x64
+          --self-contained true
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:EnableCompressionInSingleFile=true
+          -p:Version=0.1.${{ github.run_number }}
+          -o out
+
+      - name: Prüfsumme erstellen
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash out/Glasleiste.exe -Algorithm SHA256).Hash
+          "$hash  Glasleiste.exe" | Out-File -Encoding ascii out/Glasleiste.exe.sha256.txt
+          echo "SHA256: $hash"
+
+      - name: Release veröffentlichen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          TAG="v0.1.${{ github.run_number }}"
+          gh release create "$TAG" out/Glasleiste.exe out/Glasleiste.exe.sha256.txt \
+            --title "Glasleiste $TAG" \
+            --notes "Automatisch gebaut aus Commit ${{ github.sha }}. Lade Glasleiste.exe herunter und starte sie." \
+            --latest

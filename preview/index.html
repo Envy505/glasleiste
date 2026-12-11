@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glasleiste Vorschau</title>
+<meta name="claude:search" content="Interaktive Design-Vorschau einer eigenen, schwebenden Taskleiste aus Glas für Windows 11. Symbole vergrößern sich beim Drüberfahren und hüpfen beim Öffnen. Man kann Musik abspielen und überspringen, Dateien in ein Ablagefach ziehen und Einstellungen wie Position, Glas-Stärke und Leuchtfarbe ausprobieren. Flüssiges Glas mit einem leuchtenden Rand, der der Maus rundherum folgt. Dunkler Desktop mit weichen Formen, ähnlich einem Dock.">
+<style>
+/* VOICE: ruhig, nächtlich, wie ein fertiges Produkt
+   IDEA: ein Desktop bei Nacht, auf dem die Leiste wie ein Stück Glas schwebt
+   PICTURE: der Desktop selbst mit der Leiste, oben über allem
+   COLOUR and TYPE: tiefes Schwarzblau, Glasweiß, ein Akzent (wählbar); Manrope
+   LAYOUT: Titel klein oben, großer Desktop, darunter Einstellungen in einer Spalte */
+@import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700&display=swap');
+:root{color-scheme:dark;--bg:#07090e;--ink:#e9edf5;--mut:#8a93a6;--acc:#7cf0b4;--blur:18px;--alpha:.10}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Manrope,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,40px) max(4vw,14px)}
+h1{font-size:clamp(26px,4vw,40px);line-height:1.05;margin:0 0 6px;text-wrap:balance}
+.lead{color:var(--mut);margin:0;max-width:62ch}
+.desk{position:relative;height:clamp(380px,62vh,600px);border-radius:18px;overflow:hidden;margin-top:18px;background:radial-gradient(120% 90% at 60% 30%,#1a2233 0%,#090c13 60%,#05060a 100%);box-shadow:0 30px 80px -30px #000}
+.desk svg.wall{position:absolute;inset:0;width:100%;height:100%}
+.bar{position:absolute;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:6px;padding:7px;border-radius:22px;background:rgba(255,255,255,var(--alpha));backdrop-filter:blur(var(--blur)) saturate(1.4);-webkit-backdrop-filter:blur(var(--blur)) saturate(1.4);border:1px solid rgba(255,255,255,.16);box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 18px 40px -12px rgba(0,0,0,.8);transition:bottom .4s,top .4s,width .4s;max-width:calc(100% - 20px)}
+.desk[data-pos=bottom] .bar{bottom:18px}.desk[data-pos=top] .bar{top:18px}
+.desk[data-full] .bar{left:10px;right:10px;transform:none;justify-content:space-between;border-radius:16px}
+.app{--s:1;width:44px;height:44px;flex:none;border:0;border-radius:13px;background:rgba(255,255,255,.06);display:grid;place-items:center;cursor:pointer;position:relative;transform:scale(var(--s));transform-origin:50% 100%;margin-inline:calc((var(--s) - 1) * 22px);transition:transform .12s ease-out,margin .12s ease-out,background .2s;z-index:1}
+.desk[data-pos=top] .app{transform-origin:50% 0}
+.bar.mag .app{transition:transform .06s linear,margin .06s linear,background .2s}
+.app:hover,.app:focus-visible{background:rgba(255,255,255,.16)}
+.app .tip{position:absolute;bottom:calc(100% + 10px);left:50%;transform:translateX(-50%) scale(calc(1 / var(--s)));transform-origin:50% 100%;background:rgba(10,12,18,.8);border:1px solid rgba(255,255,255,.14);color:var(--ink);font-size:12px;padding:3px 8px;border-radius:7px;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .15s}
+.desk[data-pos=top] .app .tip{bottom:auto;top:calc(100% + 10px);transform-origin:50% 0}
+.app:hover .tip{opacity:1}
+.app.launch svg{animation:hop .55s cubic-bezier(.3,.7,.4,1) 2}
+.desk[data-pos=top] .app.launch svg{animation-name:hopd}
+@keyframes hop{0%,100%{transform:translateY(0)}40%{transform:translateY(-16px)}70%{transform:translateY(-3px)}}
+@keyframes hopd{0%,100%{transform:translateY(0)}40%{transform:translateY(12px)}70%{transform:translateY(2px)}}
+.app.on::after{animation:pop .3s}@keyframes pop{from{transform:scale(0)}}
+.app svg{width:26px;height:26px}
+.app.on::after{content:"";position:absolute;bottom:2px;width:5px;height:5px;border-radius:50%;background:var(--acc)}
+.sep{width:1px;height:28px;background:rgba(255,255,255,.18);flex:none;margin:0 3px}
+.pill{height:44px;border-radius:13px;background:rgba(0,0,0,.25);display:flex;align-items:center;gap:10px;padding:0 12px;flex:none;border:0;color:inherit;font:inherit;position:relative}
+.clock{flex-direction:column;justify-content:center;gap:0;text-align:center;line-height:1.15}
+.clock b{font-size:14px}.clock span{font-size:12px;color:var(--mut);white-space:nowrap}
+.media{width:230px;overflow:hidden;cursor:default}
+.media .t{flex:1;line-height:1.15;overflow:hidden}
+.media .t b{display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.media .t span{font-size:12px;color:var(--mut);white-space:nowrap}
+.media .pr{position:absolute;left:12px;right:12px;bottom:5px;height:2px;background:rgba(255,255,255,.12);border-radius:2px}
+.media .pr i{display:block;height:100%;width:0;background:var(--acc);border-radius:2px}
+.media.play{box-shadow:0 0 22px -2px var(--acc),inset 0 0 14px -6px var(--acc)}
+.waves{display:flex;gap:2px;align-items:end;height:18px}
+.waves i{width:3px;background:var(--acc);border-radius:2px;height:4px}
+.media.play .waves i{animation:w .9s ease-in-out infinite alternate}
+.waves i:nth-child(2){animation-delay:-.3s}.waves i:nth-child(3){animation-delay:-.6s}.waves i:nth-child(4){animation-delay:-.15s}
+@keyframes w{to{height:18px}}
+.ic{width:30px;height:30px;border:0;border-radius:9px;background:none;color:inherit;display:grid;place-items:center;cursor:pointer}
+.ic:hover,.ic:focus-visible{background:rgba(255,255,255,.12)}
+.shelfbtn{cursor:pointer;width:150px}
+.shelfbtn.drag{outline:2px dashed var(--acc);outline-offset:2px}
+.shelfbtn small{display:block;color:var(--mut);font-size:12px}
+.panel{position:absolute;left:50%;transform:translateX(-50%);width:min(360px,calc(100% - 20px));border-radius:18px;padding:14px;background:rgba(20,24,34,.55);backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px);border:1px solid rgba(255,255,255,.14);box-shadow:0 20px 50px -10px #000;display:none}
+.panel.open{display:block}
+.desk[data-pos=bottom] .panel{bottom:86px}.desk[data-pos=top] .panel{top:86px}
+.panel h3{margin:0;font-size:15px;flex:1}
+.ph{display:flex;align-items:center;gap:6px;margin-bottom:8px}
+.ph button{border:0;background:rgba(255,255,255,.08);color:inherit;font:inherit;font-size:13px;border-radius:8px;padding:6px 10px;cursor:pointer}
+.panel ul{list-style:none;margin:0;padding:0;max-height:160px;overflow:auto}
+.panel li{display:flex;gap:8px;align-items:center;padding:7px 4px;border-bottom:1px solid rgba(255,255,255,.07);font-size:14px}
+.panel li span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.panel li em{color:var(--mut);font-style:normal;font-size:12px;white-space:nowrap}
+.empty{color:var(--mut);font-size:14px;padding:10px 4px}
+.toast{position:absolute;left:50%;top:16px;transform:translateX(-50%);background:rgba(0,0,0,.6);padding:8px 14px;border-radius:10px;font-size:14px;opacity:0;transition:opacity .3s;pointer-events:none}
+.desk[data-pos=top] .toast{top:auto;bottom:16px}
+.toast.show{opacity:1}
+.set{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:18px 28px;margin-top:22px;max-width:1000px}
+.set label{display:block;font-weight:600;font-size:14px;margin-bottom:6px}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+.seg button{min-height:44px;padding:0 14px;border-radius:12px;border:1px solid #273044;background:#0f141e;color:var(--ink);font:inherit;font-size:15px;cursor:pointer}
+.seg button[aria-pressed=true]{border-color:var(--acc);background:#14202a}
+input[type=range]{width:100%;accent-color:var(--acc);height:44px}
+.sw{width:44px;height:44px;border-radius:12px;border:2px solid transparent;cursor:pointer}
+.sw[aria-pressed=true]{border-color:#fff}
+.note{color:var(--mut);font-size:13px;margin-top:22px;max-width:70ch}
+button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.bar{overflow:visible;isolation:isolate}
+.desk[data-liquid] .bar{background:linear-gradient(180deg,rgba(255,255,255,calc(var(--alpha) + .10)),rgba(255,255,255,calc(var(--alpha) * .4)) 55%,rgba(255,255,255,calc(var(--alpha) + .04)));backdrop-filter:url(#liquid) blur(var(--blur)) saturate(1.8) brightness(1.08);-webkit-backdrop-filter:blur(var(--blur)) saturate(1.8) brightness(1.08);border-color:transparent;box-shadow:inset 0 1.5px 0 rgba(255,255,255,.55),inset 0 -1px 0 rgba(255,255,255,.18),inset 0 0 18px rgba(255,255,255,.08),inset 0 -10px 20px -12px rgba(255,255,255,.25),0 22px 44px -14px rgba(0,0,0,.85),0 2px 6px rgba(0,0,0,.3)}
+.desk[data-liquid] .bar::before{content:"";position:absolute;inset:0;border-radius:inherit;padding:1.5px;background:radial-gradient(90px 90px at var(--mx,50%) var(--my,0%),rgba(255,255,255,var(--gl,0)),transparent 100%),radial-gradient(140px 140px at var(--mx,50%) var(--my,0%),color-mix(in srgb,var(--acc) calc(var(--gl,0) * 90%),transparent),transparent 100%),linear-gradient(115deg,rgba(255,255,255,.35),rgba(255,255,255,.06) 30%,rgba(255,255,255,.02) 60%,rgba(255,255,255,.25));-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none;z-index:2}
+.desk[data-liquid] .halo{position:absolute;inset:-14px;border-radius:32px;pointer-events:none;z-index:-1;background:radial-gradient(120px 80px at calc(var(--px,0px) + 14px) calc(var(--py,0px) + 14px),color-mix(in srgb,var(--acc) calc(var(--gl,0) * 45%),transparent),transparent 100%);filter:blur(10px)}
+.desk[data-liquid] .bar::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:2;background:radial-gradient(150px 50px at var(--mx,50%) var(--my,0%),rgba(255,255,255,calc(var(--gl,0) * .3)),transparent 75%),linear-gradient(180deg,rgba(255,255,255,.16),transparent 45%);mix-blend-mode:screen}
+.desk[data-liquid] .pill,.desk[data-liquid] .app{background:linear-gradient(180deg,rgba(255,255,255,.14),rgba(255,255,255,.03));box-shadow:inset 0 1px 0 rgba(255,255,255,.35),inset 0 -1px 0 rgba(0,0,0,.25)}
+.desk[data-liquid] .app:hover{background:linear-gradient(180deg,rgba(255,255,255,.28),rgba(255,255,255,.06))}
+.desk[data-liquid] .bar.wob{animation:wob .6s cubic-bezier(.3,1.6,.5,1)}
+@keyframes wob{30%{border-radius:26px 18px 26px 18px;scale:1.012 .985}60%{scale:.995 1.008}}
+.desk[data-liquid] .panel{background:linear-gradient(180deg,rgba(255,255,255,.16),rgba(255,255,255,.04));backdrop-filter:url(#liquid) blur(22px) saturate(1.8);-webkit-backdrop-filter:blur(22px) saturate(1.8);box-shadow:inset 0 1.5px 0 rgba(255,255,255,.5),0 20px 50px -10px #000}
+@media(max-width:700px){.media{width:150px}.shelfbtn{width:auto}.shelfbtn small{display:none}.app{width:38px;height:38px}.app svg{width:22px;height:22px}.hide-s{display:none}}
+@media(max-width:460px){.waves{display:none}.media{width:120px}.clock span{display:none}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="band">
+  <h1>Glasleiste: deine eigene Taskleiste</h1>
+  <p class="lead">Eine Vorschau zum Ausprobieren. Fahr mit der Maus über die Symbole, tipp eins an, spiel Musik ab, zieh Dateien auf das Ablagefach und stell unten Position, Glas und Farbe ein.</p>
+
+  <div class="desk" id="desk" data-pos="bottom" data-liquid>
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="liquid" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="0.012 0.04" numOctaves="2" seed="7" result="n"/><feGaussianBlur in="n" stdDeviation="2" result="nb"/><feDisplacementMap in="SourceGraphic" in2="nb" scale="38" xChannelSelector="R" yChannelSelector="G"/></filter></svg>
+    <svg class="wall" viewBox="0 0 1200 700" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <defs>
+        <linearGradient id="g1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3a4a6b"/><stop offset="1" stop-color="#0a0e17"/></linearGradient>
+        <linearGradient id="g2" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8fa6d6" stop-opacity=".55"/><stop offset="1" stop-color="#0a0e17" stop-opacity="0"/></linearGradient>
+        <path id="petal" d="M600 350 C 470 160, 760 90, 820 230 C 870 350, 720 420, 600 350 Z"/>
+      </defs>
+      <g transform="translate(600 430) scale(1.25) translate(-600 -350)"><g id="flower"></g><circle cx="600" cy="350" r="40" fill="#0a0e17"/></g>
+    </svg>
+
+    <div class="toast" id="toast"></div>
+
+    <div class="panel" id="shelf" role="dialog" aria-label="Ablagefach">
+      <div class="ph"><h3>Ablagefach</h3><button id="addf">Hinzufügen</button><button id="copyall">Namen kopieren</button><button id="clr">Leeren</button></div>
+      <ul id="flist"></ul>
+      <input type="file" id="fin" multiple hidden>
+    </div>
+
+    <nav class="bar" id="bar" aria-label="Taskleiste">
+      <span class="halo" aria-hidden="true"></span>
+      <button class="app" title="Start" aria-label="Start"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="4"/></svg></button>
+      <button class="app on" title="Dateien" aria-label="Dateien"><svg viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1H3z" fill="#e8b64a"/><path d="M3 9h18v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="#f6cf6a"/></svg></button>
+      <button class="app on" title="Browser" aria-label="Browser"><svg viewBox="0 0 24 24" fill="none" stroke="#7fc4ff" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg></button>
+      <button class="app" title="Chat" aria-label="Chat"><svg viewBox="0 0 24 24"><path d="M4 6a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3h-6l-4 4v-4a3 3 0 0 1-3-3z" fill="#9a8cff"/><circle cx="9" cy="9.5" r="1.2" fill="#fff"/><circle cx="15" cy="9.5" r="1.2" fill="#fff"/></svg></button>
+      <button class="app hide-s" title="Spiele" aria-label="Spiele"><svg viewBox="0 0 24 24" fill="none" stroke="#9ee6c9" stroke-width="1.6"><path d="M6 8h12a4 4 0 0 1 4 4v1a3 3 0 0 1-5.4 1.8L15 13H9l-1.6 1.8A3 3 0 0 1 2 13v-1a4 4 0 0 1 4-4z"/><path d="M7 11v3M5.5 12.5h3"/><circle cx="16" cy="11.5" r=".8" fill="#9ee6c9"/><circle cx="18" cy="13" r=".8" fill="#9ee6c9"/></svg></button>
+      <span class="sep"></span>
+      <div class="pill media" id="media">
+        <div class="waves" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+        <div class="t"><b id="tt"></b><span id="ta"></span></div>
+        <button class="ic" id="pp" aria-label="Abspielen"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" id="ppi"></svg></button>
+        <button class="ic hide-s" id="nx" aria-label="Nächster Titel"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M6 5l10 7-10 7zM17 5h2v14h-2z"/></svg></button>
+        <div class="pr"><i id="prog"></i></div>
+      </div>
+      <button class="pill shelfbtn" id="shelfbtn" aria-expanded="false" aria-controls="shelf">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 14v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4M12 4v11M8 11l4 4 4-4"/></svg>
+        <span style="text-align:left;line-height:1.15"><b style="font-size:13px">Ablage</b><small id="fcount">leer</small></span>
+      </button>
+      <div class="pill clock"><b id="time"></b><span id="date"></span></div>
+    </nav>
+  </div>
+
+  <div class="set">
+    <div><label>Position</label><div class="seg" data-k="pos"><button data-v="bottom" aria-pressed="true">Unten</button><button data-v="top" aria-pressed="false">Oben</button></div></div>
+    <div><label>Form</label><div class="seg" data-k="form"><button data-v="dock" aria-pressed="true">Schwebend</button><button data-v="full" aria-pressed="false">Ganze Breite</button></div></div>
+    <div><label>Glas-Stil</label><div class="seg" data-k="style"><button data-v="liquid" aria-pressed="true">Flüssiges Glas</button><button data-v="flat" aria-pressed="false">Mattglas</button></div></div>
+    <div><label for="glass">Glas-Unschärfe</label><input type="range" id="glass" min="0" max="40" value="18"></div>
+    <div><label for="tint">Glas-Helligkeit</label><input type="range" id="tint" min="0" max="30" value="10"></div>
+    <div><label>Vergrößern beim Drüberfahren</label><div class="seg" data-k="mag"><button data-v="on" aria-pressed="true">An</button><button data-v="off" aria-pressed="false">Aus</button></div></div>
+    <div><label for="magv">Stärke der Vergrößerung</label><input type="range" id="magv" min="10" max="100" value="60"></div>
+    <div><label>Leuchtfarbe</label><div class="seg" id="cols"></div></div>
+  </div>
+  <p class="note">Das hier ist nur eine Vorschau im Browser mit Beispiel-Musiktiteln. Die echte App würde auf deinem Windows-PC laufen, die normale Taskleiste ersetzen, deine echten Programme zeigen und die Musik steuern, die gerade auf dem PC läuft.</p>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const desk=$('desk'),root=document.documentElement;
+// Wallpaper: rotated petals
+$('flower').innerHTML=Array.from({length:9},(_,i)=>`<use href="#petal" transform="rotate(${i*40} 600 350)" fill="url(#${i%2?'g1':'g2'})" stroke="#c9d6f2" stroke-opacity=".35" stroke-width="1.2"/>`).join('');
+
+// Clock
+const tick=()=>{const d=new Date();$('time').textContent=d.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'});$('date').textContent=d.toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit',year:'numeric'})};
+tick();setInterval(tick,10000);
+
+// Toast
+let tt;const toast=m=>{const t=$('toast');t.textContent=m;t.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('show'),1800)};
+
+// Apps: Tooltip, Hüpfen beim Öffnen, Vergrößerung
+const apps=[...document.querySelectorAll('.app')],bar=$('bar');
+apps.forEach(b=>{b.insertAdjacentHTML('beforeend',`<span class="tip">${b.title}</span>`);b.removeAttribute('title');
+  b.addEventListener('click',()=>{const n=b.getAttribute('aria-label');b.classList.remove('launch');void b.offsetWidth;b.classList.add('launch');
+    setTimeout(()=>{b.classList.remove('launch');b.classList.add('on');toast(n+' geöffnet')},1100)})});
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const magnify=x=>{if(S.mag!=='on'||reduce)return;bar.classList.add('mag');const max=S.magv/100,range=110;
+  apps.forEach(a=>{const r=a.getBoundingClientRect(),d=Math.abs(x-(r.left+r.width/2));
+    const k=Math.max(0,1-d/range);a.style.setProperty('--s',(1+max*k*k*(3-2*k)).toFixed(3))})};
+const reset=()=>{bar.classList.remove('mag');apps.forEach(a=>a.style.setProperty('--s',1))};
+bar.addEventListener('pointermove',e=>magnify(e.clientX));
+// Rand-Glow folgt der Maus rundum: oben, unten, links, rechts
+desk.addEventListener('pointermove',e=>{const r=bar.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
+  const dx=Math.max(r.left-e.clientX,0,e.clientX-r.right),dy=Math.max(r.top-e.clientY,0,e.clientY-r.bottom),dist=Math.hypot(dx,dy);
+  const gl=Math.max(0,1-dist/120);
+  bar.style.setProperty('--mx',x.toFixed(0)+'px');bar.style.setProperty('--my',y.toFixed(0)+'px');
+  bar.style.setProperty('--px',x.toFixed(0)+'px');bar.style.setProperty('--py',y.toFixed(0)+'px');bar.style.setProperty('--gl',gl.toFixed(2))});
+desk.addEventListener('pointerleave',()=>bar.style.setProperty('--gl',0));
+bar.addEventListener('pointerenter',()=>{if(reduce)return;bar.classList.remove('wob');void bar.offsetWidth;bar.classList.add('wob')});
+bar.addEventListener('pointerleave',reset);
+bar.addEventListener('pointerdown',e=>{if(e.pointerType!=='mouse')magnify(e.clientX)});
+bar.addEventListener('pointerup',e=>{if(e.pointerType!=='mouse')setTimeout(reset,350)});
+
+// Media (Beispieltitel)
+const tracks=[['Mitternachtsfahrt','Beispiel-Künstler',184],['Neonregen','Beispiel-Band',212],['Stille Stadt','Beispiel-Duo',167]];
+let ti=0,pos=0,playing=false,timer;
+const PLAY='<path d="M7 5l12 7-12 7z"/>',PAUSE='<path d="M6 5h4v14H6zM14 5h4v14h-4z"/>';
+const render=()=>{const[t,a,len]=tracks[ti];$('tt').textContent=t;$('ta').textContent=a;$('prog').style.width=(pos/len*100)+'%';$('ppi').innerHTML=playing?PAUSE:PLAY;$('pp').setAttribute('aria-label',playing?'Pause':'Abspielen');$('media').classList.toggle('play',playing)};
+const next=()=>{ti=(ti+1)%tracks.length;pos=0;render()};
+$('pp').addEventListener('click',()=>{playing=!playing;clearInterval(timer);if(playing)timer=setInterval(()=>{pos++;if(pos>=tracks[ti][2])next();render()},1000);render()});
+$('nx').addEventListener('click',()=>{next();toast('Nächster Titel')});
+render();
+
+// Shelf
+let files=[];
+const fmt=n=>n<1024?n+' B':n<1048576?(n/1024).toFixed(0)+' KB':(n/1048576).toFixed(1)+' MB';
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const drawShelf=()=>{$('fcount').textContent=files.length?files.length+(files.length===1?' Datei':' Dateien'):'leer';
+  $('flist').innerHTML=files.length?files.map((f,i)=>`<li><span>${esc(f.name)}</span><em>${fmt(f.size)}</em><button class="ic" data-i="${i}" aria-label="Entfernen">✕</button></li>`).join(''):'<li class="empty">Zieh Dateien hierher oder auf „Ablage“.</li>'};
+const add=list=>{for(const f of list)files.push({name:f.name,size:f.size});drawShelf();if(list.length)toast(list.length+' abgelegt')};
+const panel=$('shelf'),sb=$('shelfbtn');
+sb.addEventListener('click',()=>{const o=panel.classList.toggle('open');sb.setAttribute('aria-expanded',o)});
+$('addf').addEventListener('click',()=>$('fin').click());
+$('fin').addEventListener('change',e=>{add(e.target.files);e.target.value=''});
+$('clr').addEventListener('click',()=>{files=[];drawShelf()});
+$('copyall').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(files.map(f=>f.name).join('\n'));toast('Namen kopiert')}catch(e){toast('Kopieren nicht erlaubt')}});
+$('flist').addEventListener('click',e=>{const b=e.target.closest('[data-i]');if(b){files.splice(+b.dataset.i,1);drawShelf()}});
+for(const el of [sb,panel]){
+  el.addEventListener('dragover',e=>{e.preventDefault();sb.classList.add('drag')});
+  el.addEventListener('dragleave',()=>sb.classList.remove('drag'));
+  el.addEventListener('drop',e=>{e.preventDefault();sb.classList.remove('drag');add(e.dataTransfer.files);panel.classList.add('open');sb.setAttribute('aria-expanded',true)});
+}
+drawShelf();
+
+// Settings
+const save=()=>{try{localStorage.setItem('glasleiste',JSON.stringify(S))}catch(e){}};
+let S={pos:'bottom',form:'dock',glass:18,tint:10,acc:'#7cf0b4',mag:'on',magv:60,style:'liquid',glass:10};
+try{Object.assign(S,JSON.parse(localStorage.getItem('glasleiste')||'{}'))}catch(e){}
+const cols=['#7cf0b4','#7fc4ff','#ff8fb1','#ffc66b','#c9a4ff'];
+$('cols').innerHTML=cols.map(c=>`<button class="sw" data-c="${c}" style="background:${c}" aria-label="Farbe ${c}" aria-pressed="false"></button>`).join('');
+const apply=()=>{desk.dataset.pos=S.pos;if(S.style==='liquid')desk.dataset.liquid='';else delete desk.dataset.liquid;if(S.form==='full')desk.dataset.full='';else delete desk.dataset.full;
+  root.style.setProperty('--blur',S.glass+'px');root.style.setProperty('--alpha',S.tint/100);root.style.setProperty('--acc',S.acc);
+  $('glass').value=S.glass;$('magv').value=S.magv;$('tint').value=S.tint;
+  document.querySelectorAll('.seg[data-k] button').forEach(b=>b.setAttribute('aria-pressed',S[b.parentElement.dataset.k]===b.dataset.v));
+  document.querySelectorAll('.sw').forEach(b=>b.setAttribute('aria-pressed',b.dataset.c===S.acc));save()};
+document.querySelectorAll('.seg[data-k] button').forEach(b=>b.addEventListener('click',()=>{S[b.parentElement.dataset.k]=b.dataset.v;apply()}));
+$('cols').addEventListener('click',e=>{const b=e.target.closest('.sw');if(b){S.acc=b.dataset.c;apply()}});
+$('glass').addEventListener('input',e=>{S.glass=+e.target.value;apply()});
+$('tint').addEventListener('input',e=>{S.tint=+e.target.value;apply()});
+$('magv').addEventListener('input',e=>{S.magv=+e.target.value;apply()});
+apply();
+}
+</script>
+</body>
+</html>

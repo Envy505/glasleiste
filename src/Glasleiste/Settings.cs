@@ -1,0 +1,42 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text.Json;
+
+namespace Glasleiste
+{
+    /// <summary>Deine Einstellungen, gespeichert unter %AppData%\Glasleiste\settings.json.</summary>
+    public sealed class Settings
+    {
+        public bool HideWindowsTaskbar { get; set; } = true;
+        public bool Magnify { get; set; } = true;
+        public double MagnifyStrength { get; set; } = 0.6; // 0.1 .. 1.0
+        public string Accent { get; set; } = "#7CF0B4";
+        public List<string> ShelfFiles { get; set; } = new();
+
+        public static string Folder => Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Glasleiste");
+        private static string FilePath => Path.Combine(Folder, "settings.json");
+
+        public static Settings Load()
+        {
+            try
+            {
+                if (File.Exists(FilePath))
+                    return JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new Settings();
+            }
+            catch (Exception ex) { App.Log("Einstellungen laden: " + ex.Message); }
+            return new Settings();
+        }
+
+        public void Save()
+        {
+            try
+            {
+                Directory.CreateDirectory(Folder);
+                File.WriteAllText(FilePath, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
+            }
+            catch (Exception ex) { App.Log("Einstellungen speichern: " + ex.Message); }
+        }
+    }
+}
