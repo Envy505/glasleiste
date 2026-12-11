@@ -47,7 +47,17 @@ jobs:
         shell: bash
         run: |
           TAG="v0.1.${{ github.run_number }}"
-          gh release create "$TAG" out/Glasleiste.exe out/Glasleiste.exe.sha256.txt \
-            --title "Glasleiste $TAG" \
-            --notes "Automatisch gebaut aus Commit ${{ github.sha }}. Lade Glasleiste.exe herunter und starte sie." \
-            --latest
+          # Bei kurzen GitHub-Störungen bis zu 3 Mal versuchen
+          for i in 1 2 3; do
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              gh release upload "$TAG" out/Glasleiste.exe out/Glasleiste.exe.sha256.txt --clobber &&
+              gh release edit "$TAG" --draft=false --latest && exit 0
+            else
+              gh release create "$TAG" out/Glasleiste.exe out/Glasleiste.exe.sha256.txt \
+                --title "Glasleiste $TAG" \
+                --notes "Automatisch gebaut aus Commit ${{ github.sha }}. Lade Glasleiste.exe herunter und starte sie." \
+                --latest && exit 0
+            fi
+            sleep 20
+          done
+          exit 1
