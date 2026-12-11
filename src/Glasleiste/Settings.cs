@@ -14,6 +14,8 @@ namespace Glasleiste
         public double MagnifyStrength { get; set; } = 0.6; // 0.1 .. 1.0
         public string Accent { get; set; } = "#7CF0B4";
         public List<string> ShelfFiles { get; set; } = new();
+        /// <summary>Programme in der Leiste, in dieser Reihenfolge. Leer = noch nie eingerichtet.</summary>
+        public List<PinnedItem>? PinnedItems { get; set; }
 
         public static string Folder => Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Glasleiste");

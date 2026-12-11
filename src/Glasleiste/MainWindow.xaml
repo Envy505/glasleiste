@@ -109,7 +109,8 @@
 
                     <!-- Angeheftete Programme (werden im Code gefüllt) -->
                     <StackPanel x:Name="AppsPanel" Orientation="Horizontal" VerticalAlignment="Bottom"
-                                MouseMove="Apps_MouseMove" MouseLeave="Apps_MouseLeave" Background="Transparent"/>
+                                MouseMove="Apps_MouseMove" MouseLeave="Apps_MouseLeave" Background="Transparent"
+                                AllowDrop="True" Drop="Apps_Drop"/>
 
                     <Rectangle Width="1" Height="28" Fill="#2EFFFFFF" Margin="6,0"/>
 

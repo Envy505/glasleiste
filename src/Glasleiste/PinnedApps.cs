@@ -9,17 +9,27 @@ using System.Windows.Media.Imaging;
 
 namespace Glasleiste
 {
+    /// <summary>Ein Eintrag in der Leiste, so wie er gespeichert wird.</summary>
+    public sealed class PinnedItem
+    {
+        public string Name { get; set; } = "";
+        /// <summary>Pfad zu .lnk/.exe oder "shell:AppsFolder\..." für Store-Apps.</summary>
+        public string Path { get; set; } = "";
+    }
+
     public sealed class PinnedApp
     {
-        public string Name { get; init; } = "";
-        public string LaunchPath { get; init; } = "";
+        public PinnedItem Item { get; init; } = new();
+        public string Name => Item.Name;
         public string? TargetExe { get; init; }
         public BitmapSource? Icon { get; init; }
+        public bool IsStoreApp => Item.Path.StartsWith("shell:", StringComparison.OrdinalIgnoreCase);
 
         public bool IsRunning()
         {
             if (string.IsNullOrEmpty(TargetExe)) return false;
-            string proc = Path.GetFileNameWithoutExtension(TargetExe);
+            string proc = System.IO.Path.GetFileNameWithoutExtension(TargetExe);
+            if (proc.Equals("explorer", StringComparison.OrdinalIgnoreCase)) return false; // läuft immer
             try
             {
                 var list = Process.GetProcessesByName(proc);
@@ -32,52 +42,89 @@ namespace Glasleiste
 
         public void Launch()
         {
-            try { Process.Start(new ProcessStartInfo(LaunchPath) { UseShellExecute = true }); }
-            catch (Exception ex) { App.Log("Start fehlgeschlagen: " + LaunchPath + " " + ex.Message); }
+            try
+            {
+                if (IsStoreApp)
+                    Process.Start(new ProcessStartInfo("explorer.exe", "\"" + Item.Path + "\"") { UseShellExecute = true });
+                else
+                    Process.Start(new ProcessStartInfo(Item.Path) { UseShellExecute = true });
+            }
+            catch (Exception ex) { App.Log("Start fehlgeschlagen: " + Item.Path + " " + ex.Message); }
         }
     }
 
-    /// <summary>Liest die Programme, die du in der Windows-Taskleiste angeheftet hast.</summary>
     public static class PinnedApps
     {
-        public static string PinnedFolder => Path.Combine(
+        public static string PinnedFolder => System.IO.Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
             @"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar");
 
+        /// <summary>Lädt die Leiste aus deinen Einstellungen (beim ersten Start aus der Windows-Taskleiste).</summary>
         public static List<PinnedApp> Load()
         {
-            var apps = new List<PinnedApp>();
+            if (App.Settings.PinnedItems == null)
+            {
+                App.Settings.PinnedItems = ImportFromWindowsTaskbar();
+                App.Settings.Save();
+            }
+            return App.Settings.PinnedItems.Select(ToApp).ToList();
+        }
+
+        public static PinnedApp ToApp(PinnedItem item)
+        {
+            string? target = null;
+            if (item.Path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)) target = ResolveShortcut(item.Path);
+            else if (item.Path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) target = item.Path;
+            return new PinnedApp { Item = item, TargetExe = target, Icon = Native.GetShellIcon(item.Path, 64) };
+        }
+
+        /// <summary>Übernimmt die Programme, die in der normalen Windows-Taskleiste angeheftet sind.</summary>
+        public static List<PinnedItem> ImportFromWindowsTaskbar()
+        {
+            var items = new List<PinnedItem>();
+            string explorer = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+            items.Add(new PinnedItem { Name = "Datei-Explorer", Path = explorer });
             try
             {
                 if (Directory.Exists(PinnedFolder))
                 {
                     foreach (var lnk in Directory.GetFiles(PinnedFolder, "*.lnk").OrderBy(File.GetCreationTime))
                     {
-                        apps.Add(new PinnedApp
-                        {
-                            Name = Path.GetFileNameWithoutExtension(lnk),
-                            LaunchPath = lnk,
-                            TargetExe = ResolveShortcut(lnk),
-                            Icon = Native.GetShellIcon(lnk, 64)
-                        });
+                        string? target = ResolveShortcut(lnk);
+                        if (target != null && System.IO.Path.GetFileName(target).Equals("explorer.exe", StringComparison.OrdinalIgnoreCase)) continue;
+                        items.Add(new PinnedItem { Name = System.IO.Path.GetFileNameWithoutExtension(lnk), Path = lnk });
                     }
                 }
             }
-            catch (Exception ex) { App.Log("Angeheftete Apps: " + ex.Message); }
+            catch (Exception ex) { App.Log("Taskleiste übernehmen: " + ex.Message); }
+            return items;
+        }
 
-            // Datei-Explorer immer dabei, falls er nicht angeheftet ist
-            if (!apps.Any(a => string.Equals(Path.GetFileName(a.TargetExe), "explorer.exe", StringComparison.OrdinalIgnoreCase)))
+        /// <summary>Alle Apps auf dem PC, wie im Startmenü unter „Alle Apps“ (auch Store-Apps).</summary>
+        public static List<PinnedItem> ListAllApps()
+        {
+            var result = new List<PinnedItem>();
+            try
             {
-                string explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
-                apps.Insert(0, new PinnedApp
+                Type? shellType = Type.GetTypeFromProgID("Shell.Application");
+                if (shellType == null) return result;
+                dynamic shell = Activator.CreateInstance(shellType)!;
+                dynamic folder = shell.NameSpace("shell:AppsFolder");
+                foreach (dynamic it in folder.Items())
                 {
-                    Name = "Datei-Explorer",
-                    LaunchPath = explorer,
-                    TargetExe = null, // explorer.exe läuft immer, daher kein Punkt
-                    Icon = Native.GetShellIcon(explorer, 64)
-                });
+                    string name = it.Name;
+                    string path = it.Path;
+                    if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(path)) continue;
+                    // Store-Apps haben eine App-Kennung statt eines Dateipfads
+                    bool isFile = path.Contains(":\\") || path.StartsWith("\\\\");
+                    result.Add(new PinnedItem { Name = name, Path = isFile ? path : "shell:AppsFolder\\" + path });
+                }
+                Marshal.FinalReleaseComObject(shell);
             }
-            return apps;
+            catch (Exception ex) { App.Log("App-Liste: " + ex.Message); }
+            return result
+                .GroupBy(i => i.Path, StringComparer.OrdinalIgnoreCase).Select(g => g.First())
+                .OrderBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
         }
 
         // ---------- Ziel einer Verknüpfung lesen ----------

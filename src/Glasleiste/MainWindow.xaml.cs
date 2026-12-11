@@ -141,6 +141,7 @@ namespace Glasleiste
                 ToolTip = app.Name
             };
             button.Click += (_, _) => LaunchTile(tile);
+            button.MouseRightButtonUp += (_, e) => { ShowTileMenu(tile); e.Handled = true; };
 
             tile.Dot = new Ellipse
             {
@@ -179,12 +180,73 @@ namespace Glasleiste
             tile.Hop.BeginAnimation(TranslateTransform.YProperty, hop);
 
             tile.App.Launch();
-            if (tile.App.TargetExe != null)
+            if (tile.App.TargetExe != null || tile.App.IsStoreApp)
             {
                 tile.Dot.Visibility = Visibility.Visible;
                 var pop = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(300));
                 tile.Dot.BeginAnimation(OpacityProperty, pop);
             }
+        }
+
+        private void ShowTileMenu(Tile tile)
+        {
+            var items = App.Settings.PinnedItems!;
+            int i = items.IndexOf(tile.App.Item);
+            var menu = new ContextMenu();
+            var left = new MenuItem { Header = "Nach links", IsEnabled = i > 0 };
+            left.Click += (_, _) => MoveItem(i, i - 1);
+            var right = new MenuItem { Header = "Nach rechts", IsEnabled = i >= 0 && i < items.Count - 1 };
+            right.Click += (_, _) => MoveItem(i, i + 1);
+            var remove = new MenuItem { Header = "Aus der Leiste entfernen" };
+            remove.Click += (_, _) => { items.Remove(tile.App.Item); App.Settings.Save(); ReloadApps(); };
+            menu.Items.Add(new MenuItem { Header = tile.App.Name, IsEnabled = false });
+            menu.Items.Add(new Separator());
+            menu.Items.Add(left);
+            menu.Items.Add(right);
+            menu.Items.Add(remove);
+            menu.IsOpen = true;
+        }
+
+        private void MoveItem(int from, int to)
+        {
+            var items = App.Settings.PinnedItems!;
+            if (from < 0 || to < 0 || from >= items.Count || to >= items.Count) return;
+            var it = items[from];
+            items.RemoveAt(from);
+            items.Insert(to, it);
+            App.Settings.Save();
+            ReloadApps();
+        }
+
+        public void AddProgram()
+        {
+            var picker = new AppPicker();
+            if (picker.ShowDialog() == true && picker.Chosen != null) AddItem(picker.Chosen);
+        }
+
+        private void AddItem(PinnedItem item)
+        {
+            var items = App.Settings.PinnedItems ??= new List<PinnedItem>();
+            if (items.Any(x => string.Equals(x.Path, item.Path, StringComparison.OrdinalIgnoreCase))) return;
+            items.Add(item);
+            App.Settings.Save();
+            ReloadApps();
+        }
+
+        public void ImportFromWindows()
+        {
+            App.Settings.PinnedItems = PinnedApps.ImportFromWindowsTaskbar();
+            App.Settings.Save();
+            ReloadApps();
+        }
+
+        // Programm oder Verknüpfung direkt auf die Symbole ziehen
+        private void Apps_Drop(object sender, DragEventArgs e)
+        {
+            if (e.Data.GetData(DataFormats.FileDrop) is string[] files)
+                foreach (var f in files.Where(f => f.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)))
+                    AddItem(new PinnedItem { Name = System.IO.Path.GetFileNameWithoutExtension(f), Path = f });
+            e.Handled = true;
         }
 
         private void UpdateRunningDots()
@@ -335,12 +397,18 @@ namespace Glasleiste
         private void Bar_RightClick(object sender, MouseButtonEventArgs e)
         {
             var menu = new ContextMenu();
+            var add = new MenuItem { Header = "Programm hinzufügen …" };
+            add.Click += (_, _) => AddProgram();
+            var import = new MenuItem { Header = "Aus Windows-Taskleiste übernehmen" };
+            import.Click += (_, _) => ImportFromWindows();
             var reload = new MenuItem { Header = "Programme neu laden" };
             reload.Click += (_, _) => ReloadApps();
             var mag = new MenuItem { Header = "Symbole vergrößern", IsCheckable = true, IsChecked = App.Settings.Magnify };
             mag.Click += (_, _) => { App.Settings.Magnify = mag.IsChecked; App.Settings.Save(); };
             var quit = new MenuItem { Header = "Glasleiste beenden" };
             quit.Click += (_, _) => ((App)Application.Current).Quit();
+            menu.Items.Add(add);
+            menu.Items.Add(import);
             menu.Items.Add(reload);
             menu.Items.Add(mag);
             menu.Items.Add(new Separator());

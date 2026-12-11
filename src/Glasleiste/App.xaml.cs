@@ -136,12 +136,14 @@ namespace Glasleiste
             autoUpdate.CheckedChanged += (_, _) => { Settings.AutoUpdate = autoUpdate.Checked; Settings.Save(); };
             var checkNow = new Forms.ToolStripMenuItem("Jetzt nach Updates suchen");
             checkNow.Click += async (_, _) => await CheckForUpdate(true);
-            var reload = new Forms.ToolStripMenuItem("Programme neu laden");
-            reload.Click += (_, _) => _main?.ReloadApps();
+            var add = new Forms.ToolStripMenuItem("Programm hinzufügen …");
+            add.Click += (_, _) => _main?.AddProgram();
+            var reload = new Forms.ToolStripMenuItem("Aus Windows-Taskleiste übernehmen");
+            reload.Click += (_, _) => _main?.ImportFromWindows();
             var quit = new Forms.ToolStripMenuItem("Beenden");
             quit.Click += (_, _) => Quit();
 
-            _tray.ContextMenuStrip.Items.AddRange(new Forms.ToolStripItem[] { version, new Forms.ToolStripSeparator(), hide, mag, autostart, reload, new Forms.ToolStripSeparator(), autoUpdate, checkNow, new Forms.ToolStripSeparator(), quit });
+            _tray.ContextMenuStrip.Items.AddRange(new Forms.ToolStripItem[] { version, new Forms.ToolStripSeparator(), add, reload, new Forms.ToolStripSeparator(), hide, mag, autostart, new Forms.ToolStripSeparator(), autoUpdate, checkNow, new Forms.ToolStripSeparator(), quit });
         }
 
         public void Quit()
