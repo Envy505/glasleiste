@@ -21,6 +21,23 @@ Eine eigene, schwebende Taskleiste aus Glas für Windows 11. Selbst gebaut, der 
 
 Die App braucht keine Installation und keine Administrator-Rechte.
 
+## Updates
+
+Die Glasleiste aktualisiert sich selbst. Kurz nach dem Start und dann alle 6 Stunden schaut sie hier bei GitHub nach einer neuen Version. Gibt es eine, wird sie heruntergeladen, mit der Prüfsumme kontrolliert und die Leiste startet kurz neu. Deine Einstellungen bleiben.
+
+Abschalten oder sofort suchen: über das Symbol im Infobereich („Automatisch aktualisieren“, „Jetzt nach Updates suchen“).
+
+Damit der Austausch klappt, leg die `Glasleiste.exe` am besten in einen eigenen Ordner, z. B. `Dokumente\Glasleiste`.
+
+## Was die App auf deinem PC macht (und was nicht)
+
+- Sie stellt die Windows-Taskleiste auf „automatisch ausblenden“ und beim Beenden wieder zurück.
+- Sie liest deine angehefteten Programme und startet sie, wenn du draufklickst.
+- Sie speichert ihre Einstellungen in `%AppData%\Glasleiste`.
+- Nur wenn du „Mit Windows starten“ anhakst, trägt sie sich in den Autostart ein (abhaken entfernt es wieder).
+- Ins Internet geht sie nur zu github.com, um nach Updates zu schauen.
+- Sie löscht keine Dateien von dir, liest keine Passwörter, braucht keine Administrator-Rechte und schickt keine Daten weg.
+
 ## Bedienen
 
 - **Rechtsklick auf die Leiste**: Programme neu laden, Vergrößern an/aus, Beenden

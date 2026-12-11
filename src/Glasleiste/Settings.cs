@@ -10,6 +10,7 @@ namespace Glasleiste
     {
         public bool HideWindowsTaskbar { get; set; } = true;
         public bool Magnify { get; set; } = true;
+        public bool AutoUpdate { get; set; } = true;
         public double MagnifyStrength { get; set; } = 0.6; // 0.1 .. 1.0
         public string Accent { get; set; } = "#7CF0B4";
         public List<string> ShelfFiles { get; set; } = new();

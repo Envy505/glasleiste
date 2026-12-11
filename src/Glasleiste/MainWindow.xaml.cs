@@ -536,7 +536,7 @@ namespace Glasleiste
                 if (Math.Abs(delta.X) < 6 && Math.Abs(delta.Y) < 6) return;
                 start = null;
                 var data = new DataObject(DataFormats.FileDrop, new[] { path });
-                DragDrop.DoDragDrop(row, data, DragDropEffects.Copy | DragDropEffects.Move);
+                DragDrop.DoDragDrop(row, data, DragDropEffects.Copy); // nur kopieren, das Original bleibt immer, wo es ist
             };
             // Doppelklick öffnet die Datei
             row.MouseLeftButtonDown += (_, e) =>

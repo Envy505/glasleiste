@@ -16,6 +16,9 @@ namespace Glasleiste
         private bool _taskbarChanged;
         private Forms.NotifyIcon? _tray;
         private MainWindow? _main;
+        private bool _ownsMutex;
+        private bool _updating;
+        private readonly System.Windows.Threading.DispatcherTimer _updateTimer = new() { Interval = TimeSpan.FromSeconds(30) };
 
         public static void Log(string msg)
         {
@@ -32,7 +35,16 @@ namespace Glasleiste
             base.OnStartup(e);
 
             _single = new Mutex(true, "Glasleiste.EinmaligeInstanz", out bool first);
-            if (!first) { Shutdown(); return; }
+            if (!first)
+            {
+                // Nach einem Update wartet die neue Version, bis sich die alte beendet hat
+                bool afterUpdate = Array.IndexOf(e.Args, "--nach-update") >= 0;
+                try { first = afterUpdate && _single.WaitOne(TimeSpan.FromSeconds(20)); }
+                catch (AbandonedMutexException) { first = true; }
+                if (!first) { Shutdown(); return; }
+            }
+            _ownsMutex = true;
+            Updater.CleanupAfterUpdate();
 
             DispatcherUnhandledException += (_, ev) =>
             {
@@ -50,6 +62,41 @@ namespace Glasleiste
             _main.Show();
 
             CreateTray();
+
+            // Erste Update-Suche 30 Sekunden nach dem Start, danach alle 6 Stunden
+            _updateTimer.Tick += async (_, _) =>
+            {
+                _updateTimer.Interval = TimeSpan.FromHours(6);
+                if (Settings.AutoUpdate) await CheckForUpdate(false);
+            };
+            _updateTimer.Start();
+        }
+
+        private async System.Threading.Tasks.Task CheckForUpdate(bool manual)
+        {
+            if (_updating) return;
+            _updating = true;
+            try
+            {
+                var result = await Updater.CheckAndDownloadAsync();
+                if (result.UpdateFound && result.ReadyFile != null)
+                {
+                    ShowBalloon("Glasleiste wird aktualisiert", $"Version {result.NewVersion} wird installiert. Die Leiste startet gleich neu.");
+                    await System.Threading.Tasks.Task.Delay(3000);
+                    if (Updater.Apply(result.ReadyFile)) Quit();
+                    else ShowBalloon("Update hat nicht geklappt", "Lade die neue Version selbst bei GitHub herunter.");
+                }
+                else if (manual) ShowBalloon("Glasleiste", result.Message);
+            }
+            finally { _updating = false; }
+        }
+
+        private void ShowBalloon(string title, string text)
+        {
+            if (_tray == null) return;
+            _tray.BalloonTipTitle = title;
+            _tray.BalloonTipText = text;
+            _tray.ShowBalloonTip(4000);
         }
 
         public void ApplyTaskbarSetting()
@@ -84,18 +131,28 @@ namespace Glasleiste
             mag.CheckedChanged += (_, _) => { Settings.Magnify = mag.Checked; Settings.Save(); };
             var autostart = new Forms.ToolStripMenuItem("Mit Windows starten") { Checked = Autostart.IsEnabled, CheckOnClick = true };
             autostart.CheckedChanged += (_, _) => Autostart.Set(autostart.Checked);
+            var version = new Forms.ToolStripMenuItem($"Glasleiste {Updater.Current}") { Enabled = false };
+            var autoUpdate = new Forms.ToolStripMenuItem("Automatisch aktualisieren") { Checked = Settings.AutoUpdate, CheckOnClick = true };
+            autoUpdate.CheckedChanged += (_, _) => { Settings.AutoUpdate = autoUpdate.Checked; Settings.Save(); };
+            var checkNow = new Forms.ToolStripMenuItem("Jetzt nach Updates suchen");
+            checkNow.Click += async (_, _) => await CheckForUpdate(true);
             var reload = new Forms.ToolStripMenuItem("Programme neu laden");
             reload.Click += (_, _) => _main?.ReloadApps();
             var quit = new Forms.ToolStripMenuItem("Beenden");
             quit.Click += (_, _) => Quit();
 
-            _tray.ContextMenuStrip.Items.AddRange(new Forms.ToolStripItem[] { hide, mag, autostart, reload, new Forms.ToolStripSeparator(), quit });
+            _tray.ContextMenuStrip.Items.AddRange(new Forms.ToolStripItem[] { version, new Forms.ToolStripSeparator(), hide, mag, autostart, reload, new Forms.ToolStripSeparator(), autoUpdate, checkNow, new Forms.ToolStripSeparator(), quit });
         }
 
         public void Quit()
         {
             RestoreTaskbar();
-            if (_tray != null) { _tray.Visible = false; _tray.Dispose(); }
+            if (_tray != null) { _tray.Visible = false; _tray.Dispose(); _tray = null; }
+            if (_ownsMutex)
+            {
+                try { _single?.ReleaseMutex(); } catch { }
+                _ownsMutex = false;
+            }
             Shutdown();
         }
 
