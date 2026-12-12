@@ -101,6 +101,7 @@ namespace Glasleiste
             RefreshShelf();
             UpdateClock();
             UpdateVolumeIcon();
+            BarBase.Visibility = App.Settings.Blur ? Visibility.Collapsed : Visibility.Visible;
             SetupWaves();
 
             _media.Changed += () => Dispatcher.BeginInvoke(new Action(UpdateMedia));
@@ -1213,6 +1214,7 @@ namespace Glasleiste
             AutostartBox.IsChecked = Autostart.IsEnabled;
             UpdateBox.IsChecked = App.Settings.AutoUpdate;
             AutoHideBox.IsChecked = App.Settings.AutoHide;
+            BlurBox.IsChecked = App.Settings.Blur;
             TestModeToggle.IsChecked = App.Settings.TestMode;
             TestModeToggle.Content = App.Settings.TestMode ? "An" : "Aus";
             StyleLiquid.IsChecked = App.Settings.GlassStyle != "matt";
@@ -1249,6 +1251,20 @@ namespace Glasleiste
             App.Settings.Save();
             ApplyTint();
             RefreshOpenPanels();
+        }
+
+        private void Blur_Click(object sender, RoutedEventArgs e)
+        {
+            App.Settings.Blur = BlurBox.IsChecked == true;
+            App.Settings.Save();
+            ApplyBlur();
+        }
+
+        private void ApplyBlur()
+        {
+            BarBase.Visibility = App.Settings.Blur ? Visibility.Collapsed : Visibility.Visible;
+            if (!App.Settings.Blur) _glass.Park();
+            else SyncGlass();
         }
 
         private void ApplyTint()

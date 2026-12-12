@@ -17,6 +17,8 @@ namespace Glasleiste
         public double GlassTint { get; set; } = 0.5;    // 0 .. 1
         public string GlassStyle { get; set; } = "fluessig"; // "fluessig" oder "matt"
         public bool AutoHide { get; set; } = true;
+        /// <summary>Unscharfes Glas hinter der Leiste (aus = dunkle, perfekt runde Leiste ohne Unschärfe).</summary>
+        public bool Blur { get; set; } = true;
         /// <summary>Testmodus: neue Ideen ausprobieren. Aus = Original.</summary>
         public bool TestMode { get; set; } = false;
         public double MagnifyStrength { get; set; } = 0.6; // 0.1 .. 1.0

@@ -201,6 +201,9 @@
                 </Border.Effect>
             </Border>
 
+            <!-- Dunkle Grundfläche, falls das unscharfe Glas ausgeschaltet ist -->
+            <Border x:Name="BarBase" CornerRadius="22" Visibility="Collapsed" IsHitTestVisible="False" Background="#D6141822"/>
+
             <!-- Die Leiste selbst -->
             <Border x:Name="Bar" CornerRadius="22" Padding="7" BorderThickness="1.5"
                     MouseRightButtonUp="Bar_RightClick" MouseLeftButtonDown="Bar_LeftDown">
@@ -440,6 +443,7 @@
                         <TextBlock Text="Ganz links = aus" Foreground="#99A3B5" FontSize="11.5"/>
 
                         <CheckBox x:Name="AutoHideBox" Content="Ausblenden, aufploppen am unteren Rand" Foreground="#EEF2F8" Margin="0,14,0,0" Click="AutoHide_Click"/>
+                        <CheckBox x:Name="BlurBox" Content="Unscharfes Glas hinter der Leiste" Foreground="#EEF2F8" Margin="0,8,0,0" Click="Blur_Click"/>
                         <CheckBox x:Name="AutostartBox" Content="Mit Windows starten" Foreground="#EEF2F8" Margin="0,8,0,0" Click="Autostart_Click"/>
                         <CheckBox x:Name="UpdateBox" Content="Automatisch aktualisieren" Foreground="#EEF2F8" Margin="0,8,0,0" Click="Update_Click"/>
 

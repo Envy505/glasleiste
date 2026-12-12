@@ -55,8 +55,12 @@ namespace Glasleiste
             if (_hwnd == IntPtr.Zero || w <= 2 || h <= 2) return;
             // Ein paar Pixel nach innen: Windows kann die Glas-Form nur mit Treppenstufen schneiden.
             // So liegt die Kante immer unter dem weichen Rand der Leiste und schaut nie grau hervor.
+            // Dazu die Rundung etwas größer als bei der Leiste: so bleibt die Glas-Ecke immer
+            // ein paar Pixel innerhalb der weichen Leisten-Ecke und kann nie grau herausschauen.
+            if (!App.Settings.Blur) { Park(); return; }
             const int inset = 3;
-            x += inset; y += inset; w -= 2 * inset; h -= 2 * inset; radius = Math.Max(0, radius - inset);
+            x += inset; y += inset; w -= 2 * inset; h -= 2 * inset;
+            radius = Math.Min(h / 2, radius + Math.Max(5, radius / 4));
             if (x == _x && y == _y && w == _w && h == _h && radius == _r) return;
             bool sizeChanged = w != _w || h != _h || radius != _r;
             _x = x; _y = y; _w = w; _h = h; _r = radius;
