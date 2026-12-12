@@ -73,6 +73,31 @@ namespace Glasleiste
 
         [DllImport("user32.dll")]
         public static extern int SetWindowRgn(IntPtr hWnd, IntPtr hRgn, bool bRedraw);
+        [DllImport("gdi32.dll")] public static extern IntPtr CreateRectRgn(int x1, int y1, int x2, int y2);
+        [DllImport("gdi32.dll")] public static extern int CombineRgn(IntPtr dest, IntPtr a, IntPtr b, int mode);
+
+        // ---------- Durchsichtiges Fenster, das die Grafikkarte zeichnet ----------
+        [StructLayout(LayoutKind.Sequential)] private struct MARGINS { public int l, r, t, b; }
+        [DllImport("dwmapi.dll")] private static extern int DwmExtendFrameIntoClientArea(IntPtr h, ref MARGINS m);
+        [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int value, int size);
+
+        /// <summary>
+        /// Macht ein normales Fenster durchsichtig, ohne den teuren „Layered“-Modus.
+        /// Windows setzt es dann direkt per Grafikkarte zusammen: viel weniger Last.
+        /// </summary>
+        public static void MakeDwmTransparent(IntPtr hwnd)
+        {
+            if (System.Windows.Interop.HwndSource.FromHwnd(hwnd) is { CompositionTarget: { } ct })
+                ct.BackgroundColor = System.Windows.Media.Colors.Transparent;
+            var m = new MARGINS { l = -1, r = -1, t = -1, b = -1 };
+            DwmExtendFrameIntoClientArea(hwnd, ref m);
+            int noRound = 1;                 // keine Windows-Ecken (sonst graue Ränder)
+            DwmSetWindowAttribute(hwnd, 33, ref noRound, 4);
+            int noBorder = unchecked((int)0xFFFFFFFE); // kein Fensterrand
+            DwmSetWindowAttribute(hwnd, 34, ref noBorder, 4);
+            int dark = 1;
+            DwmSetWindowAttribute(hwnd, 20, ref dark, 4);
+        }
 
         // ---------- Fenster verschieben (in echten Bildschirm-Pixeln) ----------
         [DllImport("user32.dll")]
@@ -91,6 +116,8 @@ namespace Glasleiste
         public struct RECT { public int Left, Top, Right, Bottom; }
 
         [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr hWnd);
+        [DllImport("shell32.dll")] public static extern int SHQueryUserNotificationState(out int state);
         [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT r);
         [DllImport("user32.dll")] public static extern IntPtr GetShellWindow();
         [DllImport("user32.dll")] public static extern IntPtr GetDesktopWindow();

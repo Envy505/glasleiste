@@ -33,11 +33,15 @@ namespace Glasleiste
         [DllImport("dwmapi.dll")] private static extern int DwmQueryThumbnailSourceSize(IntPtr thumb, out SIZE size);
         [DllImport("dwmapi.dll")] private static extern int DwmUpdateThumbnailProperties(IntPtr thumb, ref THUMBPROPS props);
         [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int value, int size);
+        [StructLayout(LayoutKind.Sequential)] private struct MARGINS { public int l, r, t, b; }
+        [DllImport("dwmapi.dll")] private static extern int DwmExtendFrameIntoClientArea(IntPtr h, ref MARGINS m);
 
         private const double ThumbW = 220, ThumbH = 130;
 
         private readonly List<(AppWindow win, Border box)> _cards = new();
-        private readonly List<IntPtr> _thumbs = new();
+        private readonly List<(IntPtr thumb, Rect dest)> _thumbs = new();
+        private readonly Border _card = new() { CornerRadius = new CornerRadius(16), Padding = new Thickness(8) };
+        private double _dpi = 1;
         private readonly StackPanel _row = new() { Orientation = Orientation.Horizontal };
         private IntPtr _hwnd;
         private readonly ScaleTransform _pop = new(1, 1);
@@ -46,8 +50,8 @@ namespace Glasleiste
 
         private static readonly Brush Ink = new SolidColorBrush(Color.FromRgb(0xEE, 0xF2, 0xF8));
         private static readonly Brush Muted = new SolidColorBrush(Color.FromRgb(0x99, 0xA3, 0xB5));
-        private static readonly Brush CardHover = new SolidColorBrush(Color.FromArgb(0xFF, 0x2A, 0x31, 0x42));
-        private static readonly Brush CardNormal = new SolidColorBrush(Color.FromArgb(0xFF, 0x1F, 0x25, 0x33));
+        private static readonly Brush CardHover = new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF));
+        private static readonly Brush CardNormal = new SolidColorBrush(Color.FromArgb(0x10, 0xFF, 0xFF, 0xFF));
 
         public PreviewWindow()
         {
@@ -57,18 +61,27 @@ namespace Glasleiste
             ShowActivated = false;
             Topmost = true;
             SizeToContent = SizeToContent.WidthAndHeight;
-            Background = new SolidColorBrush(Color.FromRgb(0x16, 0x1A, 0x24));
+            Background = Brushes.Transparent;
             FontFamily = (FontFamily)Application.Current.FindResource("UiFont");
-            Content = new Border { Padding = new Thickness(8), Child = _row, RenderTransform = _pop, RenderTransformOrigin = new Point(0.5, 1) };
+            _card.Child = _row;
+            _card.RenderTransform = _pop;
+            Theme.ApplyPanel(_card);
+            Content = _card;
 
             SourceInitialized += (_, _) =>
             {
                 _hwnd = new WindowInteropHelper(this).Handle;
                 Native.MakeToolWindow(_hwnd, true);
-                int round = 2; // abgerundete Ecken (Windows 11)
-                DwmSetWindowAttribute(_hwnd, 33, ref round, 4);
-                int dark = 1; // dunkler Rahmen
+                int dark = 1; // dunkler Modus
                 DwmSetWindowAttribute(_hwnd, 20, ref dark, 4);
+                int noRound = 1; // eigene Form statt Windows-Ecken
+                DwmSetWindowAttribute(_hwnd, 33, ref noRound, 4);
+                // Glas hinter dem Fenster wie bei der Leiste
+                if (HwndSource.FromHwnd(_hwnd) is HwndSource hs && hs.CompositionTarget != null)
+                    hs.CompositionTarget.BackgroundColor = Colors.Transparent;
+                var m = new MARGINS { l = -1, r = -1, t = -1, b = -1 };
+                DwmExtendFrameIntoClientArea(_hwnd, ref m);
+                Native.EnableBlur(_hwnd, true, Theme.BlurTint);
             };
             Closed += (_, _) => { ClearThumbs(); Closing2?.Invoke(); };
         }
@@ -86,6 +99,14 @@ namespace Glasleiste
             Top = anchorDip.Y - ActualHeight - 10;
             UpdateLayout();
             RegisterThumbs();
+
+            // Aus dem Symbol herauswachsen: Fensterform, Inhalt und Live-Bilder wachsen zusammen
+            double ox = Math.Clamp((anchorDip.X - Left) / ActualWidth, 0, 1);
+            _card.RenderTransformOrigin = new Point(ox, 1);
+            var origin = new Point(ox * ActualWidth, ActualHeight);
+            PopAnimator.Run(_hwnd, _card, _pop, new Point(ox, 1), 16,
+                new BackEase { Amplitude = 0.3, EasingMode = EasingMode.EaseOut }, 0.15, 260,
+                f => UpdateThumbs(origin, f));
         }
 
         private UIElement MakeCard(AppWindow w)
@@ -133,22 +154,31 @@ namespace Glasleiste
         {
             ClearThumbs();
             var src = PresentationSource.FromVisual(this);
-            double scale = src?.CompositionTarget?.TransformToDevice.M11 ?? 1;
+            _dpi = src?.CompositionTarget?.TransformToDevice.M11 ?? 1;
             foreach (var (win, box) in _cards)
             {
                 if (DwmRegisterThumbnail(_hwnd, win.Hwnd, out IntPtr thumb) != 0) continue;
-                _thumbs.Add(thumb);
                 DwmQueryThumbnailSourceSize(thumb, out SIZE size);
                 Point p = box.TransformToAncestor(this).Transform(new Point(0, 0));
-                double bw = ThumbW, bh = ThumbH;
-                double ratio = size.cx > 0 && size.cy > 0 ? Math.Min(bw / size.cx, bh / size.cy) : 1;
+                double ratio = size.cx > 0 && size.cy > 0 ? Math.Min(ThumbW / size.cx, ThumbH / size.cy) : 1;
                 double w = size.cx * ratio, h = size.cy * ratio;
-                double x = p.X + (bw - w) / 2, y = p.Y + (bh - h) / 2;
+                _thumbs.Add((thumb, new Rect(p.X + (ThumbW - w) / 2, p.Y + (ThumbH - h) / 2, w, h)));
+            }
+            UpdateThumbs(new Point(0, 0), 1);
+        }
+
+        /// <summary>Live-Bilder an die aktuelle Größe der Animation anpassen.</summary>
+        private void UpdateThumbs(Point origin, double f)
+        {
+            foreach (var (thumb, d) in _thumbs)
+            {
+                double l = origin.X + (d.Left - origin.X) * f, t = origin.Y + (d.Top - origin.Y) * f;
+                double r = origin.X + (d.Right - origin.X) * f, b = origin.Y + (d.Bottom - origin.Y) * f;
                 var props = new THUMBPROPS
                 {
                     dwFlags = 0x1 | 0x4 | 0x8 | 0x10, // Ziel, Deckkraft, sichtbar, nur Inhalt
-                    rcDestination = new RECT { L = (int)(x * scale), T = (int)(y * scale), R = (int)((x + w) * scale), B = (int)((y + h) * scale) },
-                    opacity = 255,
+                    rcDestination = new RECT { L = (int)(l * _dpi), T = (int)(t * _dpi), R = (int)(r * _dpi), B = (int)(b * _dpi) },
+                    opacity = (byte)(255 * Math.Clamp((f - 0.15) / 0.85, 0, 1)),
                     fVisible = true,
                     fSourceClientAreaOnly = false
                 };
@@ -158,7 +188,7 @@ namespace Glasleiste
 
         private void ClearThumbs()
         {
-            foreach (var t in _thumbs) DwmUnregisterThumbnail(t);
+            foreach (var (t, _) in _thumbs) DwmUnregisterThumbnail(t);
             _thumbs.Clear();
         }
 

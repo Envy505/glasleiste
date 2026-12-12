@@ -36,6 +36,7 @@ namespace Glasleiste
         private int _tick;
         private bool _hiddenForFullscreen;
         private double _rimOpacity, _rimTarget;
+        private bool _wasExtra;
         private double _totalExtra;             // wie viel breiter die Symbole gerade durch Vergrößern sind
         private const double SideReserve = 200; // Platz links und rechts im Fenster zum Wachsen
         private int _openMenus;
@@ -55,6 +56,7 @@ namespace Glasleiste
 
         // Ausblenden und Aufploppen am unteren Rand
         private bool _revealed = true;
+        private bool _sliding;
         private DateTime _awaySince = DateTime.MaxValue;
 
         private sealed class Tile
@@ -92,6 +94,7 @@ namespace Glasleiste
             {
                 _hwnd = new WindowInteropHelper(this).Handle;
                 Native.MakeToolWindow(_hwnd, false);
+                Native.MakeDwmTransparent(_hwnd);
             };
 
             ReloadApps();
@@ -456,6 +459,8 @@ namespace Glasleiste
             Halo.Opacity = _rimOpacity * 0.55 * g;
 
             if (resized && _revealed) Dispatcher.BeginInvoke(DispatcherPriority.Render, new Action(SyncGlass));
+            if (resized || _sliding || _wasExtra != (_totalExtra > 0.5)) { _wasExtra = _totalExtra > 0.5; UpdateRegion(); }
+            if (_sliding) moving = true;
 
             if (!moving)
             {
@@ -528,6 +533,7 @@ namespace Glasleiste
                 if (Math.Abs(dx) < 8) return;
                 _dragging = true;
                 ClosePreview();
+                UpdateRegion();
                 tile.Root.CaptureMouse(); // verhindert, dass beim Loslassen die App startet
                 Panel.SetZIndex(tile.Root, 10);
                 foreach (var t in _tiles) t.Target = 1;
@@ -586,11 +592,49 @@ namespace Glasleiste
 
         // ================= Glas hinter der Leiste =================
 
+        /// <summary>
+        /// Nur dort, wo die Leiste (und ihr Leuchten) ist, gehört das Fenster zu uns.
+        /// Überall sonst gehen Klicks durch zu den Fenstern dahinter.
+        /// </summary>
+        private void UpdateRegion()
+        {
+            if (_hwnd == IntPtr.Zero || ActualWidth <= 0) return;
+            var src = PresentationSource.FromVisual(this);
+            double dpi = src?.CompositionTarget?.TransformToDevice.M11 ?? 1;
+            Rect bar;
+            try { bar = Bar.TransformToAncestor(this).TransformBounds(new Rect(Bar.RenderSize)); }
+            catch { return; }
+
+            IntPtr rgn;
+            if (!_revealed && !_sliding)
+            {
+                rgn = Native.CreateRectRgn(0, 0, 0, 0); // ganz versteckt: nichts blockieren
+            }
+            else
+            {
+                const double glow = 16; // Platz fürs Leuchten rund um die Leiste
+                var outer = Rect.Inflate(bar, glow, glow);
+                int rad = (int)((Bar.CornerRadius.TopLeft + glow) * 2 * dpi);
+                rgn = Native.CreateRoundRectRgn((int)(outer.Left * dpi), (int)(outer.Top * dpi), (int)(outer.Right * dpi) + 1, (int)(outer.Bottom * dpi) + 1, rad, rad);
+                // Beim Vergrößern oder Ziehen wachsen die Symbole nach oben aus der Leiste heraus
+                if (_totalExtra > 0.5 || _dragging)
+                {
+                    Rect apps;
+                    try { apps = AppsPanel.TransformToAncestor(this).TransformBounds(new Rect(AppsPanel.RenderSize)); }
+                    catch { apps = bar; }
+                    IntPtr up = Native.CreateRectRgn((int)((apps.Left - 40) * dpi), (int)((bar.Top - 60) * dpi), (int)((apps.Right + 40) * dpi), (int)(bar.Top * dpi) + 1);
+                    Native.CombineRgn(rgn, rgn, up, 2 /* RGN_OR */);
+                    Native.DeleteObject(up);
+                }
+            }
+            Native.SetWindowRgn(_hwnd, rgn, true); // Windows übernimmt die Region
+        }
+
         private void Reposition()
         {
             Left = (SystemParameters.PrimaryScreenWidth - ActualWidth) / 2;
             Top = SystemParameters.PrimaryScreenHeight - ActualHeight;
-            Dispatcher.BeginInvoke(DispatcherPriority.Render, new Action(SyncGlass));
+            Dispatcher.BeginInvoke(DispatcherPriority.Render, new Action(() => { SyncGlass(); UpdateRegion(); }));
         }
 
         private void SyncGlass()
@@ -704,7 +748,9 @@ namespace Glasleiste
             _revealed = true;
             _awaySince = DateTime.MaxValue;
             var anim = new DoubleAnimation(0, TimeSpan.FromMilliseconds(280)) { EasingFunction = new BackEase { Amplitude = 0.35, EasingMode = EasingMode.EaseOut } };
-            anim.Completed += (_, _) => { if (_revealed) SyncGlass(); };
+            anim.Completed += (_, _) => { _sliding = false; if (_revealed) SyncGlass(); UpdateRegion(); };
+            _sliding = true;
+            StartAnimating();
             SlideT.BeginAnimation(TranslateTransform.YProperty, anim);
         }
 
@@ -717,6 +763,8 @@ namespace Glasleiste
             _rimTarget = 0;
             StartAnimating();
             var anim = new DoubleAnimation(ActualHeight + 4, TimeSpan.FromMilliseconds(220)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn } };
+            anim.Completed += (_, _) => { _sliding = false; UpdateRegion(); };
+            _sliding = true;
             SlideT.BeginAnimation(TranslateTransform.YProperty, anim);
         }
 
@@ -738,14 +786,20 @@ namespace Glasleiste
             _calMonth = new DateTime(today.Year, today.Month, 1);
             BuildCalendar();
             CalendarPopup.IsOpen = true;
-
-            // „Flupp“: federnd aus der Uhr herauswachsen
-            var spring = new ElasticEase { Oscillations = 1, Springiness = 6, EasingMode = EasingMode.EaseOut };
-            var grow = new DoubleAnimation(0.55, 1, TimeSpan.FromMilliseconds(520)) { EasingFunction = spring };
-            CalScale.BeginAnimation(ScaleTransform.ScaleXProperty, grow);
-            CalScale.BeginAnimation(ScaleTransform.ScaleYProperty, grow);
-            CalCard.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160)));
         }
+
+        // Beim Öffnen: Glas dahinter, Stil wie die Leiste, und „Flupp“ aus der Uhr heraus
+        private void CalendarPopup_Opened(object? sender, EventArgs e) =>
+            Theme.GlassPopup(CalendarPopup, CalCard, 22, new Point(0.85, 1),
+                new ElasticEase { Oscillations = 1, Springiness = 6, EasingMode = EasingMode.EaseOut }, 0.55, 520);
+
+        private void SettingsPopup_Opened(object? sender, EventArgs e) =>
+            Theme.GlassPopup(SettingsPopup, SettingsCard, 18, new Point(0.06, 1),
+                new BackEase { Amplitude = 0.35, EasingMode = EasingMode.EaseOut }, 0.8, 280);
+
+        private void ShelfPopup_Opened(object? sender, EventArgs e) =>
+            Theme.GlassPopup(ShelfPopup, ShelfCard, 18, new Point(0.4, 1),
+                new BackEase { Amplitude = 0.35, EasingMode = EasingMode.EaseOut }, 0.8, 280);
 
         private void BuildCalendar()
         {
@@ -830,12 +884,18 @@ namespace Glasleiste
                 var cls = new StringBuilder(64);
                 Native.GetClassName(fg, cls, cls.Capacity);
                 string name = cls.ToString();
-                if (name != "Progman" && name != "WorkerW" && Native.GetWindowRect(fg, out var r))
+                // Ein maximiertes Fenster (z. B. Browser) ist KEIN Vollbild. Vollbild = ohne Titelleiste über den ganzen Bildschirm.
+                const long WS_CAPTION = 0x00C00000;
+                long style = Native.GetWindowLongPtr(fg, -16 /* GWL_STYLE */).ToInt64();
+                bool hasCaption = (style & WS_CAPTION) == WS_CAPTION;
+                if (name != "Progman" && name != "WorkerW" && !Native.IsZoomed(fg) && !hasCaption && Native.GetWindowRect(fg, out var r))
                 {
                     var screen = System.Windows.Forms.Screen.PrimaryScreen?.Bounds;
                     if (screen is { } s)
                         full = r.Left <= s.Left && r.Top <= s.Top && r.Right >= s.Right && r.Bottom >= s.Bottom;
                 }
+                // Windows sagt selbst Bescheid bei Spielen im exklusiven Vollbild und Präsentationen
+                if (Native.SHQueryUserNotificationState(out int quns) == 0 && (quns == 3 || quns == 4)) full = true;
             }
 
             if (full && !_hiddenForFullscreen)
@@ -930,6 +990,7 @@ namespace Glasleiste
             App.Settings.GlassTint = e.NewValue;
             App.Settings.Save();
             ApplyTint();
+            RefreshOpenPanels();
         }
 
         private void ApplyTint()
@@ -984,12 +1045,24 @@ namespace Glasleiste
             ApplyGlassStyle();
         }
 
+        /// <summary>Offene Fenster (Einstellungen usw.) sofort im neuen Stil zeigen.</summary>
+        private void RefreshOpenPanels()
+        {
+            foreach (var (popup, card) in new[] { (SettingsPopup, SettingsCard), (ShelfPopup, ShelfCard), (CalendarPopup, CalCard) })
+            {
+                if (!popup.IsOpen) continue;
+                Theme.ApplyPanel(card);
+                if (PresentationSource.FromVisual(card) is HwndSource hs) Native.EnableBlur(hs.Handle, true, Theme.BlurTint);
+            }
+        }
+
         private void ApplyGlassStyle()
         {
             bool matt = App.Settings.GlassStyle == "matt";
             Gloss.Visibility = matt ? Visibility.Collapsed : Visibility.Visible;
             _glass.SetMatt(matt);
             ApplyTint();
+            RefreshOpenPanels();
         }
 
         private void Update_Click(object sender, RoutedEventArgs e)

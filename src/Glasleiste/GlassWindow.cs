@@ -17,8 +17,8 @@ namespace Glasleiste
         public GlassWindow()
         {
             WindowStyle = WindowStyle.None;
-            AllowsTransparency = true;
-            Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0));
+            AllowsTransparency = false; // kein teurer „Layered“-Modus
+            Background = Brushes.Transparent;
             ShowInTaskbar = false;
             ShowActivated = false;
             Topmost = true;
@@ -28,6 +28,7 @@ namespace Glasleiste
             {
                 _hwnd = new WindowInteropHelper(this).Handle;
                 Native.MakeToolWindow(_hwnd, true);
+                Native.MakeDwmTransparent(_hwnd);
                 SetMatt(App.Settings.GlassStyle == "matt");
             };
         }
@@ -37,7 +38,7 @@ namespace Glasleiste
         {
             if (_hwnd == IntPtr.Zero) return;
             // Tönung im Format AABBGGRR
-            Native.EnableBlur(_hwnd, true, matt ? 0x99201A14u : 0x26140F0Au);
+            Native.EnableBlur(_hwnd, true, matt ? Theme.BlurTint : 0x26140F0Au);
         }
 
         /// <summary>Glas aus dem Bild schieben (während die Leiste versteckt ist).</summary>
@@ -51,7 +52,9 @@ namespace Glasleiste
         /// <summary>Position und Größe in echten Bildschirm-Pixeln.</summary>
         public void Place(int x, int y, int w, int h, int radius)
         {
-            if (_hwnd == IntPtr.Zero || w <= 0 || h <= 0) return;
+            if (_hwnd == IntPtr.Zero || w <= 2 || h <= 2) return;
+            // 1 Pixel nach innen, damit das Glas nie hinter dem runden Rand hervorschaut
+            x += 1; y += 1; w -= 2; h -= 2; radius = Math.Max(0, radius - 1);
             if (x == _x && y == _y && w == _w && h == _h && radius == _r) return;
             bool sizeChanged = w != _w || h != _h || radius != _r;
             _x = x; _y = y; _w = w; _h = h; _r = radius;
