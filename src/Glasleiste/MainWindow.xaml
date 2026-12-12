@@ -117,17 +117,19 @@
         <Grid x:Name="BarHost" HorizontalAlignment="Center" VerticalAlignment="Bottom">
 
             <!-- Leuchten außerhalb der Leiste, folgt der Maus -->
-            <Canvas x:Name="HaloLayer" IsHitTestVisible="False" ClipToBounds="False">
-                <Ellipse x:Name="Halo" Width="170" Height="90" Opacity="0">
-                    <Ellipse.Fill>
-                        <RadialGradientBrush>
-                            <GradientStop x:Name="HaloStop" Color="#997CF0B4" Offset="0"/>
-                            <GradientStop x:Name="HaloMid" Color="#337CF0B4" Offset="0.5"/>
-                            <GradientStop x:Name="HaloEnd" Color="#007CF0B4" Offset="1"/>
-                        </RadialGradientBrush>
-                    </Ellipse.Fill>
-                </Ellipse>
-            </Canvas>
+            <!-- Weiches Leuchten außen: folgt der Form der Leiste, keine Ecken -->
+            <Border x:Name="Halo" Margin="-8" CornerRadius="30" BorderThickness="6" Opacity="0" IsHitTestVisible="False">
+                <Border.BorderBrush>
+                    <RadialGradientBrush x:Name="GlowBrush" MappingMode="Absolute" RadiusX="90" RadiusY="90">
+                        <GradientStop x:Name="HaloStop" Color="#997CF0B4" Offset="0"/>
+                        <GradientStop x:Name="HaloMid" Color="#337CF0B4" Offset="0.5"/>
+                        <GradientStop x:Name="HaloEnd" Color="#007CF0B4" Offset="1"/>
+                    </RadialGradientBrush>
+                </Border.BorderBrush>
+                <Border.Effect>
+                    <BlurEffect Radius="8" RenderingBias="Performance"/>
+                </Border.Effect>
+            </Border>
 
             <!-- Die Leiste selbst -->
             <Border x:Name="Bar" CornerRadius="22" Padding="7" BorderThickness="1.5"
@@ -369,7 +371,7 @@
                                     <TextBlock Text="Testmodus" FontSize="13" FontWeight="SemiBold" Foreground="#EEF2F8" VerticalAlignment="Center"/>
                                 </DockPanel>
                                 <TextBlock Foreground="#99A3B5" FontSize="11.5" TextWrapping="Wrap" Margin="0,6,0,0"
-                                           Text="Neue Ideen zum Ausprobieren: Albumcover mit passendem Leuchten, Mausrad auf Musik = Lautstärke, Mausrad auf App = Fenster durchblättern, mittlere Maustaste auf App = neues Fenster, Doppelklick auf freie Stelle = Desktop."/>
+                                           Text="Hier landen neue Ideen zum Ausprobieren. Gerade ist alles fest eingebaut, neue Testfunktionen kommen mit den nächsten Updates."/>
                             </StackPanel>
                         </Border>
                         <DockPanel Margin="0,14,0,0">

@@ -14,6 +14,8 @@ namespace Glasleiste
         public string Artist { get; private set; } = "";
         public bool IsPlaying { get; private set; }
         public bool HasSession => _session != null;
+        /// <summary>Welche App spielt gerade (z. B. "Spotify.exe")?</summary>
+        public string SourceApp => _session?.SourceAppUserModelId ?? "";
         public double Progress { get; private set; } // 0..1
         public System.Windows.Media.Imaging.BitmapSource? Cover { get; private set; }
         public System.Windows.Media.Color? CoverColor { get; private set; }

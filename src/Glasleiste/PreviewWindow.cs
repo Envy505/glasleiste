@@ -81,6 +81,7 @@ namespace Glasleiste
 
         public void ShowFor(List<AppWindow> windows, Point anchorDip)
         {
+            _anchor = anchorDip;
             _row.Children.Clear();
             _cards.Clear();
             foreach (var w in windows) _row.Children.Add(MakeCard(w));
@@ -104,6 +105,24 @@ namespace Glasleiste
                 f => UpdateThumbs(origin, f));
         }
 
+        private Point _anchor;
+
+        /// <summary>Ein Fenster wurde geschlossen: nur seine Karte entfernen, die Vorschau bleibt offen.</summary>
+        private void RemoveCard(AppWindow w)
+        {
+            int i = _cards.FindIndex(c => c.win.Hwnd == w.Hwnd);
+            if (i < 0) return;
+            _row.Children.RemoveAt(i);
+            _cards.RemoveAt(i);
+            if (_cards.Count == 0) { Close(); return; }
+            ClearThumbs();
+            UpdateLayout();
+            Left = Math.Max(4, Math.Min(_anchor.X - ActualWidth / 2, SystemParameters.PrimaryScreenWidth - ActualWidth - 4));
+            Top = _anchor.Y - ActualHeight - 10;
+            UpdateLayout();
+            RegisterThumbs();
+        }
+
         private UIElement MakeCard(AppWindow w)
         {
             var title = new TextBlock { Text = w.Title, Foreground = Ink, FontSize = 12.5, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 6, 0) };
@@ -120,7 +139,7 @@ namespace Glasleiste
             {
                 WindowTracker.Close(w.Hwnd);
                 e.Handled = true;
-                Close();
+                RemoveCard(w);
             };
 
             var head = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };

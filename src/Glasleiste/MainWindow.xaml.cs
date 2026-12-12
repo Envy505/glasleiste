@@ -221,8 +221,9 @@ namespace Glasleiste
                 button.PreviewMouseLeftButtonDown += (_, e) => { _pressTile = tile; _pressX = e.GetPosition(AppsPanel).X; };
                 button.MouseEnter += (_, _) => { _hoverTile = tile; _hoverTimer.Stop(); _hoverTimer.Start(); };
                 // Testmodus: mittlere Maustaste = neues Fenster, Mausrad = Fenster durchblättern
-                button.MouseUp += (_, e) => { if (App.Settings.TestMode && e.ChangedButton == MouseButton.Middle) { StartApp(tile); e.Handled = true; } };
-                button.MouseWheel += (_, e) => { if (App.Settings.TestMode) { CycleWindows(tile, e.Delta < 0 ? 1 : -1); e.Handled = true; } };
+                // Mittlere Maustaste = neues Fenster, Mausrad = durch die Fenster blättern
+                button.MouseUp += (_, e) => { if (e.ChangedButton == MouseButton.Middle) { StartApp(tile); e.Handled = true; } };
+                button.MouseWheel += (_, e) => { CycleWindows(tile, e.Delta < 0 ? 1 : -1); e.Handled = true; };
                 button.MouseLeave += (_, _) => { if (_hoverTile == tile) { _hoverTile = null; _hoverTimer.Stop(); } };
             }
 
@@ -287,7 +288,7 @@ namespace Glasleiste
         // Testmodus: Doppelklick auf eine freie Stelle der Leiste zeigt den Desktop
         private void Bar_LeftDown(object sender, MouseButtonEventArgs e)
         {
-            if (!App.Settings.TestMode || e.ClickCount != 2) return;
+            if (e.ClickCount != 2) return;
             if (e.OriginalSource == Bar || e.OriginalSource == BarContent || e.OriginalSource == AppsPanel)
             {
                 Native.ShowDesktop();
@@ -295,12 +296,34 @@ namespace Glasleiste
             }
         }
 
-        // Testmodus: Mausrad auf dem Musik-Player ändert die Lautstärke
+        // Mausrad auf dem Musik-Player: Lautstärke nur der App, aus der die Musik kommt
+        private readonly DispatcherTimer _volumeTimer = new() { Interval = TimeSpan.FromMilliseconds(1300) };
         private void Media_Wheel(object sender, MouseWheelEventArgs e)
         {
-            if (!App.Settings.TestMode) return;
-            Native.PressKey(e.Delta > 0 ? (byte)0xAF : (byte)0xAE); // Lauter / Leiser
             e.Handled = true;
+            float step = e.Delta > 0 ? 0.05f : -0.05f;
+            float? v = _media.HasSession ? AppVolume.Change(_media.SourceApp, step) : null;
+            if (v is float level)
+            {
+                MediaArtist.Text = $"Lautstärke {Math.Round(level * 100)} %";
+                MediaProgress.Width = Math.Max(0, MediaPill.ActualWidth - 22) * level;
+            }
+            else
+            {
+                // App nicht gefunden: dann eben die PC-Lautstärke
+                Native.PressKey(e.Delta > 0 ? (byte)0xAF : (byte)0xAE);
+                MediaArtist.Text = "Lautstärke (ganzer PC)";
+            }
+            _volumeTimer.Stop();
+            _volumeTimer.Tick -= VolumeTimer_Tick;
+            _volumeTimer.Tick += VolumeTimer_Tick;
+            _volumeTimer.Start();
+        }
+
+        private void VolumeTimer_Tick(object? sender, EventArgs e)
+        {
+            _volumeTimer.Stop();
+            UpdateMedia();
         }
 
         private void TestMode_Click(object sender, RoutedEventArgs e)
@@ -560,7 +583,7 @@ namespace Glasleiste
             bool over = _preview.ContainsCursor(c) || (_previewTile?.Root.IsMouseOver ?? false);
             if (over) { _previewAwaySince = DateTime.MaxValue; return; }
             if (_previewAwaySince == DateTime.MaxValue) _previewAwaySince = DateTime.Now;
-            else if ((DateTime.Now - _previewAwaySince).TotalMilliseconds > 350) ClosePreview();
+            else if ((DateTime.Now - _previewAwaySince).TotalMilliseconds > 60) ClosePreview();
         }
 
         // ================= Ziehen zum Sortieren =================
@@ -743,11 +766,10 @@ namespace Glasleiste
             SheenBrush.Center = local;
             SheenBrush.GradientOrigin = local;
 
-            // Halo sitzt am nächsten Punkt der Leiste zur Maus, leicht nach außen
-            double hx = Math.Clamp(local.X, -14, w + 14);
-            double hy = Math.Clamp(local.Y, -14, h + 14);
-            Canvas.SetLeft(Halo, hx - Halo.Width / 2);
-            Canvas.SetTop(Halo, hy - Halo.Height / 2);
+            // Leuchten außen: gleiche Stelle wie der Rand (um den Rand-Abstand verschoben)
+            var g2 = new Point(local.X + 8, local.Y + 8);
+            GlowBrush.Center = g2;
+            GlowBrush.GradientOrigin = g2;
         }
 
         // ================= Ausblenden und Aufploppen (wie beim Mac) =================
@@ -1175,7 +1197,7 @@ namespace Glasleiste
             }
 
             // Testmodus: Albumcover zeigen und in seiner Farbe leuchten
-            bool showCover = App.Settings.TestMode && _media.Cover != null && _media.HasSession;
+            bool showCover = _media.Cover != null && _media.HasSession;
             CoverBox.Visibility = showCover ? Visibility.Visible : Visibility.Collapsed;
             Waves.Visibility = showCover ? Visibility.Collapsed : Visibility.Visible;
             CoverImage.ImageSource = showCover ? _media.Cover : null;
