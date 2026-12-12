@@ -100,6 +100,7 @@ namespace Glasleiste
             ReloadApps();
             RefreshShelf();
             UpdateClock();
+            UpdateVolumeIcon();
             SetupWaves();
 
             _media.Changed += () => Dispatcher.BeginInvoke(new Action(UpdateMedia));
@@ -318,6 +319,201 @@ namespace Glasleiste
             _volumeTimer.Tick -= VolumeTimer_Tick;
             _volumeTimer.Tick += VolumeTimer_Tick;
             _volumeTimer.Start();
+        }
+
+        // ---------- Lautstärke-Knopf und Mixer ----------
+        private readonly DispatcherTimer _mixerTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+        private bool _mixerSync;
+        private string _mixerKey = "";
+
+        private static Geometry VolumeGeometry(float level, bool muted)
+        {
+            var d = "M3.5,9.5 h3 l5,-4 v13 l-5,-4 h-3 z";
+            if (muted || level <= 0.001f) d += " M15.5,9.5 l5,5 M20.5,9.5 l-5,5";
+            else
+            {
+                d += " M15,9.8 a3,3 0 0 1 0,4.4";
+                if (level > 0.33f) d += " M17.4,7.6 a6,6 0 0 1 0,8.8";
+                if (level > 0.66f) d += " M19.8,5.4 a9,9 0 0 1 0,13.2";
+            }
+            return Geometry.Parse(d);
+        }
+
+        private void UpdateVolumeIcon()
+        {
+            try { VolIcon.Data = VolumeGeometry(AppVolume.GetMaster(), AppVolume.GetMasterMute()); }
+            catch { }
+        }
+
+        private void Volume_Click(object sender, MouseButtonEventArgs e)
+        {
+            if (VolumePopup.IsOpen) { VolumePopup.IsOpen = false; return; }
+            VolumePopup.IsOpen = true;
+        }
+
+        private void Volume_Wheel(object sender, MouseWheelEventArgs e)
+        {
+            e.Handled = true;
+            float v = AppVolume.GetMaster() + (e.Delta > 0 ? 0.02f : -0.02f);
+            AppVolume.SetMaster(v);
+            if (e.Delta > 0 && AppVolume.GetMasterMute()) AppVolume.SetMasterMute(false);
+            UpdateVolumeIcon();
+            if (VolumePopup.IsOpen) RefreshMixer(false);
+        }
+
+        private void VolumePopup_Opened(object? sender, EventArgs e)
+        {
+            _mixerKey = "";
+            RefreshMixer(true);
+            Theme.Rise(VolumeCard, new Point(0.5, 1));
+            _mixerTimer.Tick -= MixerTimer_Tick;
+            _mixerTimer.Tick += MixerTimer_Tick;
+            _mixerTimer.Start();
+        }
+
+        private void VolumePopup_Closed(object? sender, EventArgs e)
+        {
+            _mixerTimer.Stop();
+            VolumeApps.Children.Clear();
+            _mixerKey = "";
+        }
+
+        private void MixerTimer_Tick(object? sender, EventArgs e) => RefreshMixer(false);
+
+        /// <summary>Werte neu einlesen; die App-Liste nur neu bauen, wenn Apps dazukommen oder weggehen.</summary>
+        private void RefreshMixer(bool force)
+        {
+            _mixerSync = true;
+            try
+            {
+                var accent = new SolidColorBrush(_accent);
+                MasterSlider.Foreground = accent;
+                float master = AppVolume.GetMaster();
+                bool muted = AppVolume.GetMasterMute();
+                if (!MasterSlider.IsMouseCaptureWithin) MasterSlider.Value = master;
+                MasterPct.Text = $"{Math.Round(master * 100)}";
+                MasterIcon.Data = VolumeGeometry(master, muted);
+                MasterSlider.Opacity = muted ? 0.45 : 1;
+                VolIcon.Data = MasterIcon.Data;
+
+                var apps = AppVolume.ListApps();
+                string key = string.Join("|", apps.Select(a => a.Name + "#" + a.Parts.Count));
+                if (force || key != _mixerKey)
+                {
+                    _mixerKey = key;
+                    VolumeApps.Children.Clear();
+                    foreach (var app in apps) VolumeApps.Children.Add(BuildMixerRow(app, accent));
+                }
+                else
+                {
+                    // nur Werte auffrischen (z. B. wenn die App selbst leiser gestellt wurde)
+                    for (int i = 0; i < apps.Count && i < VolumeApps.Children.Count; i++)
+                        if (VolumeApps.Children[i] is Grid row && row.Tag is Action<AppVolume.AppAudio> update) update(apps[i]);
+                }
+                VolumeEmpty.Visibility = apps.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            }
+            catch (Exception ex) { App.Log("Mixer: " + ex.Message); }
+            finally { _mixerSync = false; }
+        }
+
+        private Grid BuildMixerRow(AppVolume.AppAudio app, Brush accent)
+        {
+            var current = app;
+            var row = new Grid { Margin = new Thickness(0, 3, 0, 3) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(34) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(42) });
+
+            // Symbol der App; Klick darauf = stumm schalten
+            var iconHost = new Grid { Width = 30, Height = 30 };
+            if (BitmapSourceOrNull(app.ExePath) is { } bmp)
+                iconHost.Children.Add(new Image { Source = bmp, Width = 22, Height = 22 });
+            else
+                iconHost.Children.Add(new Viewbox { Width = 18, Height = 18, Child = new System.Windows.Shapes.Path { Width = 24, Height = 24, Stroke = new SolidColorBrush(Color.FromRgb(0xEE, 0xF2, 0xF8)), StrokeThickness = 1.7, StrokeLineJoin = PenLineJoin.Round, Data = VolumeGeometry(1, false) } });
+            var muteMark = new Border
+            {
+                Width = 13, Height = 13, CornerRadius = new CornerRadius(6.5), HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Bottom, Background = new SolidColorBrush(Color.FromRgb(0x1A, 0x1F, 0x2B)),
+                Child = new System.Windows.Shapes.Path { Data = Geometry.Parse("M3.5,3.5 l6,6 M9.5,3.5 l-6,6"), Stroke = Brushes.White, StrokeThickness = 1.4, Width = 13, Height = 13 },
+            };
+            iconHost.Children.Add(muteMark);
+            var muteButton = new Button { Style = (Style)FindResource("IconButton"), Width = 30, Height = 30, Content = iconHost, HorizontalAlignment = HorizontalAlignment.Left };
+            row.Children.Add(muteButton);
+
+            var middle = new StackPanel { Margin = new Thickness(6, 0, 6, 0) };
+            middle.Children.Add(new TextBlock { Text = app.Name, FontSize = 12, Foreground = new SolidColorBrush(Color.FromRgb(0xC9, 0xD1, 0xDE)), TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(2, 0, 0, -2) });
+            var slider = new Slider { Minimum = 0, Maximum = 1, SmallChange = 0.02, LargeChange = 0.1, Foreground = accent };
+            middle.Children.Add(slider);
+            Grid.SetColumn(middle, 1);
+            row.Children.Add(middle);
+
+            var pct = new TextBlock { FontSize = 13, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
+            Grid.SetColumn(pct, 2);
+            row.Children.Add(pct);
+
+            void Show(AppVolume.AppAudio a)
+            {
+                current = a;
+                float v = a.Volume;
+                bool m = a.Muted;
+                if (!slider.IsMouseCaptureWithin) slider.Value = v;
+                pct.Text = $"{Math.Round(v * 100)}";
+                muteMark.Visibility = m ? Visibility.Visible : Visibility.Collapsed;
+                slider.Opacity = m ? 0.45 : 1;
+                iconHost.Opacity = m ? 0.6 : 1;
+            }
+            Show(app);
+            row.Tag = (Action<AppVolume.AppAudio>)Show;
+
+            slider.ValueChanged += (_, e) =>
+            {
+                if (_mixerSync) return;
+                try
+                {
+                    current.SetVolume((float)e.NewValue);
+                    if (current.Muted && e.NewValue > e.OldValue) current.SetMuted(false);
+                    _mixerSync = true; Show(current); _mixerSync = false;
+                }
+                catch (Exception ex) { App.Log("Mixer: " + ex.Message); }
+            };
+            muteButton.Click += (_, _) =>
+            {
+                try { current.SetMuted(!current.Muted); _mixerSync = true; Show(current); _mixerSync = false; }
+                catch (Exception ex) { App.Log("Mixer: " + ex.Message); }
+            };
+            return row;
+        }
+
+        private static System.Windows.Media.Imaging.BitmapSource? BitmapSourceOrNull(string exe)
+        {
+            if (string.IsNullOrEmpty(exe) || !File.Exists(exe)) return null;
+            try { return Native.GetShellIcon(exe, 32); } catch { return null; }
+        }
+
+        private void MasterSlider_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (_mixerSync || !IsLoaded) return;
+            AppVolume.SetMaster((float)e.NewValue);
+            if (e.NewValue > e.OldValue && AppVolume.GetMasterMute()) AppVolume.SetMasterMute(false);
+            float v = (float)e.NewValue;
+            bool muted = AppVolume.GetMasterMute();
+            MasterPct.Text = $"{Math.Round(v * 100)}";
+            MasterIcon.Data = VolumeGeometry(v, muted);
+            MasterSlider.Opacity = muted ? 0.45 : 1;
+            VolIcon.Data = MasterIcon.Data;
+        }
+
+        private void MasterMute_Click(object sender, RoutedEventArgs e)
+        {
+            AppVolume.SetMasterMute(!AppVolume.GetMasterMute());
+            RefreshMixer(false);
+        }
+
+        private void VolumeMore_Click(object sender, RoutedEventArgs e)
+        {
+            VolumePopup.IsOpen = false;
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:apps-volume") { UseShellExecute = true }); }
+            catch (Exception ex) { App.Log("Mixer öffnen: " + ex.Message); }
         }
 
         private void VolumeTimer_Tick(object? sender, EventArgs e)
@@ -774,7 +970,7 @@ namespace Glasleiste
 
         // ================= Ausblenden und Aufploppen (wie beim Mac) =================
 
-        private bool AnythingOpen => ShelfPopup.IsOpen || SettingsPopup.IsOpen || CalendarPopup.IsOpen || _openMenus > 0 || _dragging || _preview != null;
+        private bool AnythingOpen => ShelfPopup.IsOpen || VolumePopup.IsOpen || SettingsPopup.IsOpen || CalendarPopup.IsOpen || _openMenus > 0 || _dragging || _preview != null;
 
         private void UpdateAutoHide(Native.POINT c)
         {
@@ -925,6 +1121,7 @@ namespace Glasleiste
             UpdateMediaProgress();
             CheckFullscreen();
             if (_tick % 2 == 0) UpdateRunningDots();
+            if (_tick % 3 == 0 && !VolumePopup.IsOpen) UpdateVolumeIcon();
         }
 
         private void UpdateClock()
@@ -1109,7 +1306,7 @@ namespace Glasleiste
         /// <summary>Offene Fenster (Einstellungen usw.) sofort im neuen Stil zeigen.</summary>
         private void RefreshOpenPanels()
         {
-            foreach (var (popup, card) in new[] { (SettingsPopup, SettingsCard), (ShelfPopup, ShelfCard), (CalendarPopup, CalCard) })
+            foreach (var (popup, card) in new[] { (SettingsPopup, SettingsCard), (ShelfPopup, ShelfCard), (CalendarPopup, CalCard), (VolumePopup, VolumeCard) })
             {
                 if (!popup.IsOpen) continue;
                 Theme.ApplyPanel(card);

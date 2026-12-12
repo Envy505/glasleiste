@@ -107,6 +107,76 @@
             <Setter Property="Margin" Value="4,0,0,0"/>
             <Setter Property="FontSize" Value="12"/>
         </Style>
+        <!-- Schlanke Schieberegler (Windows-11-Look), Klick springt direkt hin -->
+        <Style x:Key="SliderFill" TargetType="RepeatButton">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RepeatButton">
+                        <Grid Background="Transparent">
+                            <Border Height="4" CornerRadius="2" VerticalAlignment="Center"
+                                    Background="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Slider}}"/>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="SliderBlank" TargetType="RepeatButton">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RepeatButton">
+                        <Grid Background="Transparent"/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="SliderThumb" TargetType="Thumb">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Thumb">
+                        <Grid Width="16" Height="16" Background="Transparent">
+                            <Ellipse Fill="#FFF4F7FC" Stroke="#40000000" StrokeThickness="1"/>
+                            <Ellipse x:Name="Dot" Width="6" Height="6"
+                                     Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Slider}}"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Dot" Property="Width" Value="8"/>
+                                <Setter TargetName="Dot" Property="Height" Value="8"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="Slider">
+            <Setter Property="Foreground" Value="#FF7CF0B4"/>
+            <Setter Property="IsMoveToPointEnabled" Value="True"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Slider">
+                        <Grid Height="22" Background="Transparent">
+                            <Border Height="4" CornerRadius="2" Background="#2EFFFFFF" VerticalAlignment="Center"/>
+                            <Track x:Name="PART_Track">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Command="Slider.DecreaseLarge" Style="{StaticResource SliderFill}"/>
+                                </Track.DecreaseRepeatButton>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Command="Slider.IncreaseLarge" Style="{StaticResource SliderBlank}"/>
+                                </Track.IncreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb Style="{StaticResource SliderThumb}"/>
+                                </Track.Thumb>
+                            </Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
 
     <!-- Ränder geben Platz für vergrößerte Symbole und das Leuchten -->
@@ -231,6 +301,15 @@
                                 <TextBlock x:Name="ShelfCount" Text="leer" FontSize="11.5" Foreground="#99A3B5"/>
                             </StackPanel>
                         </StackPanel>
+                    </Border>
+
+                    <!-- Lautstärke -->
+                    <Border x:Name="VolumePill" Style="{StaticResource Pill}" Width="44" Cursor="Hand"
+                            MouseLeftButtonUp="Volume_Click" MouseWheel="Volume_Wheel">
+                        <Viewbox Width="19" Height="19">
+                            <Path x:Name="VolIcon" Width="24" Height="24" Stroke="#EEF2F8" StrokeThickness="1.7"
+                                  StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                        </Viewbox>
                     </Border>
 
                     <!-- Uhr -->
@@ -379,6 +458,44 @@
                             <TextBlock x:Name="VersionText" Foreground="#99A3B5" FontSize="11.5" VerticalAlignment="Center"/>
                         </DockPanel>
                         <TextBlock x:Name="UpdateStatus" Foreground="#99A3B5" FontSize="11.5" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                    </StackPanel>
+                </Border>
+            </Popup>
+
+            <!-- Lautstärke-Mixer -->
+            <Popup x:Name="VolumePopup" PlacementTarget="{Binding ElementName=VolumePill}" Placement="Top"
+                   VerticalOffset="-14" HorizontalOffset="-150" AllowsTransparency="True" StaysOpen="False"
+                   Opened="VolumePopup_Opened" Closed="VolumePopup_Closed">
+                <Border x:Name="VolumeCard" Opacity="0" Width="340" CornerRadius="18" Padding="16,14,16,12" BorderThickness="1">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,8">
+                            <Button Style="{StaticResource ShelfAction}" DockPanel.Dock="Right" Click="VolumeMore_Click">
+                                <TextBlock Text="Windows-Mixer" Margin="10,4"/>
+                            </Button>
+                            <TextBlock Text="Lautstärke" FontSize="15" FontWeight="SemiBold" Foreground="#EEF2F8" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <Grid Margin="0,2,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="34"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="42"/>
+                            </Grid.ColumnDefinitions>
+                            <Button x:Name="MasterMute" Style="{StaticResource IconButton}" Width="30" Height="30" Click="MasterMute_Click">
+                                <Viewbox Width="18" Height="18">
+                                    <Path x:Name="MasterIcon" Width="24" Height="24" Stroke="#EEF2F8" StrokeThickness="1.7"
+                                          StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                </Viewbox>
+                            </Button>
+                            <Slider x:Name="MasterSlider" Grid.Column="1" Minimum="0" Maximum="1" SmallChange="0.02" LargeChange="0.1"
+                                    VerticalAlignment="Center" Margin="6,0" ValueChanged="MasterSlider_Changed"/>
+                            <TextBlock x:Name="MasterPct" Grid.Column="2" FontSize="13" Foreground="#EEF2F8"
+                                       VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                        </Grid>
+                        <Rectangle Height="1" Fill="#1FFFFFFF" Margin="0,12,0,4"/>
+                        <TextBlock Text="Apps" Style="{StaticResource SetLabel}" Margin="0,4,0,4"/>
+                        <StackPanel x:Name="VolumeApps"/>
+                        <TextBlock x:Name="VolumeEmpty" Text="Gerade spielt keine App Ton ab." Foreground="#99A3B5"
+                                   FontSize="12.5" Margin="2,2,0,4"/>
                     </StackPanel>
                 </Border>
             </Popup>

@@ -61,15 +61,134 @@ namespace Glasleiste
             int GetSessionIdentifier(IntPtr id);
             int GetSessionInstanceIdentifier(IntPtr id);
             int GetProcessId(out uint pid);
+            [PreserveSig] int IsSystemSoundsSession();
+        }
+
+        [ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IAudioEndpointVolume
+        {
+            int RegisterControlChangeNotify(IntPtr n);
+            int UnregisterControlChangeNotify(IntPtr n);
+            int GetChannelCount(out uint count);
+            int SetMasterVolumeLevel(float db, ref Guid ctx);
+            int SetMasterVolumeLevelScalar(float level, ref Guid ctx);
+            int GetMasterVolumeLevel(out float db);
+            int GetMasterVolumeLevelScalar(out float level);
+            int SetChannelVolumeLevel(uint ch, float db, ref Guid ctx);
+            int SetChannelVolumeLevelScalar(uint ch, float level, ref Guid ctx);
+            int GetChannelVolumeLevel(uint ch, out float db);
+            int GetChannelVolumeLevelScalar(uint ch, out float level);
+            int SetMute([MarshalAs(UnmanagedType.Bool)] bool mute, ref Guid ctx);
+            int GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
         }
 
         [ComImport, Guid("87CE5498-68D6-44E5-9215-6F0B3BB3C4F0"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        private interface ISimpleAudioVolume
+        public interface ISimpleAudioVolume
         {
             int SetMasterVolume(float level, ref Guid ctx);
             int GetMasterVolume(out float level);
-            int SetMute(bool mute, ref Guid ctx);
-            int GetMute(out bool mute);
+            int SetMute([MarshalAs(UnmanagedType.Bool)] bool mute, ref Guid ctx);
+            int GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
+        }
+
+        // ---------- Gesamtlautstärke ----------
+        private static IMMDevice? DefaultDevice()
+        {
+            var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumerator();
+            return enumerator.GetDefaultAudioEndpoint(0, 1, out var device) == 0 ? device : null;
+        }
+
+        private static IAudioEndpointVolume? Endpoint()
+        {
+            try
+            {
+                var device = DefaultDevice();
+                if (device == null) return null;
+                var iid = typeof(IAudioEndpointVolume).GUID;
+                device.Activate(ref iid, 23, IntPtr.Zero, out object o);
+                return (IAudioEndpointVolume)o;
+            }
+            catch (Exception ex) { App.Log("Gesamtlautstärke: " + ex.Message); return null; }
+        }
+
+        public static float GetMaster() { var e = Endpoint(); if (e == null) return 0; e.GetMasterVolumeLevelScalar(out float v); return v; }
+        public static void SetMaster(float v) { var g = Guid.Empty; Endpoint()?.SetMasterVolumeLevelScalar(Math.Clamp(v, 0f, 1f), ref g); }
+        public static bool GetMasterMute() { var e = Endpoint(); if (e == null) return false; e.GetMute(out bool m); return m; }
+        public static void SetMasterMute(bool m) { var g = Guid.Empty; Endpoint()?.SetMute(m, ref g); }
+
+        // ---------- Alle Apps, die gerade Ton haben (wie im Lautstärkemixer) ----------
+        public sealed class AppAudio
+        {
+            public string Name = "";
+            public string ExePath = "";
+            public readonly List<ISimpleAudioVolume> Parts = new();
+
+            public float Volume { get { Parts[0].GetMasterVolume(out float v); return v; } }
+            public bool Muted { get { Parts[0].GetMute(out bool m); return m; } }
+
+            public void SetVolume(float v)
+            {
+                var g = Guid.Empty;
+                foreach (var p in Parts) p.SetMasterVolume(Math.Clamp(v, 0f, 1f), ref g);
+            }
+
+            public void SetMuted(bool m)
+            {
+                var g = Guid.Empty;
+                foreach (var p in Parts) p.SetMute(m, ref g);
+            }
+        }
+
+        public static List<AppAudio> ListApps()
+        {
+            var byKey = new Dictionary<string, AppAudio>(StringComparer.OrdinalIgnoreCase);
+            var order = new List<AppAudio>();
+            try
+            {
+                var device = DefaultDevice();
+                if (device == null) return order;
+                var iid = typeof(IAudioSessionManager2).GUID;
+                device.Activate(ref iid, 23, IntPtr.Zero, out object o);
+                ((IAudioSessionManager2)o).GetSessionEnumerator(out var sessions);
+                sessions.GetCount(out int count);
+                for (int i = 0; i < count; i++)
+                {
+                    sessions.GetSession(i, out var session);
+                    session.GetState(out int state);
+                    if (state == 2) continue; // abgelaufen
+                    string key, name, exe = "";
+                    if (session.IsSystemSoundsSession() == 0)
+                    {
+                        key = "#system"; name = "Systemklänge";
+                    }
+                    else
+                    {
+                        session.GetProcessId(out uint pid);
+                        try
+                        {
+                            using var p = Process.GetProcessById((int)pid);
+                            key = p.ProcessName;
+                            exe = WindowTracker.ExePathOf(pid);
+                            name = p.ProcessName;
+                            if (exe.Length > 0)
+                            {
+                                var info = FileVersionInfo.GetVersionInfo(exe);
+                                if (!string.IsNullOrWhiteSpace(info.FileDescription)) name = info.FileDescription!;
+                            }
+                        }
+                        catch { continue; }
+                    }
+                    if (!byKey.TryGetValue(key, out var app))
+                    {
+                        app = new AppAudio { Name = name, ExePath = exe };
+                        byKey[key] = app;
+                        order.Add(app);
+                    }
+                    app.Parts.Add((ISimpleAudioVolume)session);
+                }
+            }
+            catch (Exception ex) { App.Log("Mixer: " + ex.Message); }
+            return order;
         }
 
         /// <summary>Vereinfachter Name zum Vergleichen, z. B. "Spotify.exe" → "spotify".</summary>

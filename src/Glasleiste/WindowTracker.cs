@@ -100,6 +100,8 @@ namespace Glasleiste
             return list;
         }
 
+        public static string ExePathOf(uint pid) => ProcessInfo(pid).exe;
+
         private static (string exe, string aumid) ProcessInfo(uint pid)
         {
             IntPtr hp = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, false, pid);

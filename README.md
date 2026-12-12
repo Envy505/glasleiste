@@ -28,6 +28,7 @@ In den Einstellungen gibt es den Schalter „Testmodus“. Dort landen neue Idee
 ## Extras
 
 - Albumcover im Musik-Player, Leuchten in der Farbe des Covers
+- Lautsprecher-Knopf neben der Uhr: Klick öffnet den Mixer (Gesamtlautstärke und jede App einzeln, mit Stummschalten), Mausrad darauf = Gesamtlautstärke
 - Mausrad auf dem Musik-Player = Lautstärke nur der App, aus der die Musik kommt (wie im Lautstärkemixer)
 - Mausrad auf einer App = durch ihre offenen Fenster blättern
 - Mittlere Maustaste auf einer App = neues Fenster
