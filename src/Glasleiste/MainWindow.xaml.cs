@@ -208,8 +208,7 @@ namespace Glasleiste
                 Background = (Brush)FindResource("TileFill"),
                 Width = TileSize,
                 Height = TileSize,
-                Content = img,
-                ToolTip = app?.Name ?? "Start"
+                Content = img
             };
             if (app == null)
             {
@@ -788,18 +787,10 @@ namespace Glasleiste
             CalendarPopup.IsOpen = true;
         }
 
-        // Beim Öffnen: Glas dahinter, Stil wie die Leiste, und „Flupp“ aus der Uhr heraus
-        private void CalendarPopup_Opened(object? sender, EventArgs e) =>
-            Theme.GlassPopup(CalendarPopup, CalCard, 22, new Point(0.85, 1),
-                new ElasticEase { Oscillations = 1, Springiness = 6, EasingMode = EasingMode.EaseOut }, 0.55, 520);
-
-        private void SettingsPopup_Opened(object? sender, EventArgs e) =>
-            Theme.GlassPopup(SettingsPopup, SettingsCard, 18, new Point(0.06, 1),
-                new BackEase { Amplitude = 0.35, EasingMode = EasingMode.EaseOut }, 0.8, 280);
-
-        private void ShelfPopup_Opened(object? sender, EventArgs e) =>
-            Theme.GlassPopup(ShelfPopup, ShelfCard, 18, new Point(0.4, 1),
-                new BackEase { Amplitude = 0.35, EasingMode = EasingMode.EaseOut }, 0.8, 280);
+        // Beim Öffnen: Stil wie die Leiste, sanft nach oben gleiten
+        private void CalendarPopup_Opened(object? sender, EventArgs e) => Theme.Rise(CalCard, new Point(0.85, 1));
+        private void SettingsPopup_Opened(object? sender, EventArgs e) => Theme.Rise(SettingsCard, new Point(0.06, 1));
+        private void ShelfPopup_Opened(object? sender, EventArgs e) => Theme.Rise(ShelfCard, new Point(0.4, 1));
 
         private void BuildCalendar()
         {
@@ -1052,7 +1043,6 @@ namespace Glasleiste
             {
                 if (!popup.IsOpen) continue;
                 Theme.ApplyPanel(card);
-                if (PresentationSource.FromVisual(card) is HwndSource hs) Native.EnableBlur(hs.Handle, true, Theme.BlurTint);
             }
         }
 

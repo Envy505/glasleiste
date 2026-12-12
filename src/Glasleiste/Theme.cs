@@ -29,20 +29,18 @@ namespace Glasleiste
         /// <summary>Unschärfe-Tönung (AABBGGRR) für Fenster mit Glas dahinter.</summary>
         public static uint BlurTint => Matt ? 0xA61C1712u : 0x59140F0Au;
 
-        /// <summary>Hintergrund für Kalender, Vorschau, Einstellungen, Ablage.</summary>
+        /// <summary>
+        /// Hintergrund für Kalender, Vorschau, Einstellungen, Ablage: dunkles Glas mit weichen Ecken.
+        /// Die Helligkeit folgt der Einstellung „Glas-Helligkeit“, der Glanz dem Glas-Stil.
+        /// </summary>
         public static Brush PanelBackground()
         {
-            byte w = (byte)(6 + 40 * Tint);
-            Brush b;
-            if (Matt)
-                b = new SolidColorBrush(Color.FromArgb((byte)(20 + w), 255, 255, 255));
-            else
-                b = new LinearGradientBrush(new GradientStopCollection
-                {
-                    new GradientStop(Color.FromArgb((byte)(26 + w), 255, 255, 255), 0),
-                    new GradientStop(Color.FromArgb((byte)(4 + w / 3), 255, 255, 255), 0.5),
-                    new GradientStop(Color.FromArgb((byte)(10 + w / 2), 255, 255, 255), 1)
-                }, 90);
+            byte lift = (byte)(18 * Tint); // heller, je höher die Glas-Helligkeit
+            Color top = Color.FromArgb(0xF2, (byte)(0x22 + lift), (byte)(0x28 + lift), (byte)(0x36 + lift));
+            Color bottom = Color.FromArgb(0xF2, (byte)(0x14 + lift), (byte)(0x18 + lift), (byte)(0x22 + lift));
+            Brush b = Matt
+                ? new SolidColorBrush(Color.FromArgb(0xF2, (byte)(0x1C + lift), (byte)(0x21 + lift), (byte)(0x2C + lift)))
+                : new LinearGradientBrush(top, bottom, 90);
             b.Freeze();
             return b;
         }
@@ -51,14 +49,14 @@ namespace Glasleiste
         public static Brush PanelEdge()
         {
             Brush b = Matt
-                ? new SolidColorBrush(Color.FromArgb(0x2E, 255, 255, 255))
+                ? new SolidColorBrush(Color.FromArgb(0x26, 255, 255, 255))
                 : new LinearGradientBrush(new GradientStopCollection
                 {
-                    new GradientStop(Color.FromArgb(0xA0, 255, 255, 255), 0),
-                    new GradientStop(Color.FromArgb(0x18, 255, 255, 255), 0.35),
-                    new GradientStop(Color.FromArgb(0x08, 255, 255, 255), 0.7),
-                    new GradientStop(Color.FromArgb(0x55, 255, 255, 255), 1)
-                }, new Point(0, 0), new Point(1, 1));
+                    new GradientStop(Color.FromArgb(0x80, 255, 255, 255), 0),
+                    new GradientStop(Color.FromArgb(0x14, 255, 255, 255), 0.4),
+                    new GradientStop(Color.FromArgb(0x0A, 255, 255, 255), 0.75),
+                    new GradientStop(Color.FromArgb(0x30, 255, 255, 255), 1)
+                }, new Point(0, 0), new Point(0.4, 1));
             b.Freeze();
             return b;
         }
@@ -70,21 +68,24 @@ namespace Glasleiste
             card.BorderThickness = new Thickness(Matt ? 1 : 1.3);
         }
 
-        /// <summary>Glas hinter ein Popup legen (Kalender, Einstellungen, Ablage) und es aufploppen lassen.</summary>
-        public static void GlassPopup(Popup popup, Border card, double radius, Point origin, IEasingFunction ease, double from, int ms)
+        /// <summary>
+        /// Öffnen-Animation für Kalender, Einstellungen und Ablage: sanft nach oben gleiten,
+        /// leicht wachsen und einblenden. Kein grauer Kasten, weiche Ecken.
+        /// </summary>
+        public static void Rise(Border card, Point origin)
         {
             ApplyPanel(card);
-            if (PresentationSource.FromVisual(card) is not HwndSource src) return;
-            IntPtr hwnd = src.Handle;
-            Native.EnableBlur(hwnd, true, BlurTint);
-            var scale = card.RenderTransform as ScaleTransform;
-            if (scale == null || scale.IsFrozen)
-            {
-                scale = new ScaleTransform(1, 1);
-                card.RenderTransform = scale;
-            }
+            var scale = new ScaleTransform(0.96, 0.96);
+            var move = new TranslateTransform(0, 10);
+            card.RenderTransform = new TransformGroup { Children = { scale, move } };
             card.RenderTransformOrigin = origin;
-            PopAnimator.Run(hwnd, card, scale, origin, radius, ease, from, ms, null);
+            if (!SystemParameters.ClientAreaAnimation) { scale.ScaleX = scale.ScaleY = 1; move.Y = 0; card.Opacity = 1; return; }
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            var d = TimeSpan.FromMilliseconds(200);
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.96, 1, d) { EasingFunction = ease });
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.96, 1, d) { EasingFunction = ease });
+            move.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(10, 0, d) { EasingFunction = ease });
+            card.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(150)));
         }
     }
 
@@ -116,8 +117,11 @@ namespace Glasleiste
                 double l = ox + (offset.X - ox) * f, t = oy + (offset.Y - oy) * f;
                 double r = ox + (offset.X + w - ox) * f, b = oy + (offset.Y + h - oy) * f;
                 int rad = (int)Math.Max(2, radiusDip * 2 * Math.Min(1, f) * dpi);
-                IntPtr rgn = Native.CreateRoundRectRgn((int)(l * dpi), (int)(t * dpi), (int)(r * dpi) + 1, (int)(b * dpi) + 1, rad, rad);
-                Native.SetWindowRgn(hwnd, rgn, true);
+                if (hwnd != IntPtr.Zero)
+                {
+                    IntPtr rgn = Native.CreateRoundRectRgn((int)(l * dpi), (int)(t * dpi), (int)(r * dpi) + 1, (int)(b * dpi) + 1, rad, rad);
+                    Native.SetWindowRgn(hwnd, rgn, true);
+                }
                 onFrame?.Invoke(f);
             }
 

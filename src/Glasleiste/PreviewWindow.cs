@@ -64,6 +64,7 @@ namespace Glasleiste
             Background = Brushes.Transparent;
             FontFamily = (FontFamily)Application.Current.FindResource("UiFont");
             _card.Child = _row;
+            _card.Margin = new Thickness(2);
             _card.RenderTransform = _pop;
             Theme.ApplyPanel(_card);
             Content = _card;
@@ -72,16 +73,8 @@ namespace Glasleiste
             {
                 _hwnd = new WindowInteropHelper(this).Handle;
                 Native.MakeToolWindow(_hwnd, true);
-                int dark = 1; // dunkler Modus
-                DwmSetWindowAttribute(_hwnd, 20, ref dark, 4);
-                int noRound = 1; // eigene Form statt Windows-Ecken
-                DwmSetWindowAttribute(_hwnd, 33, ref noRound, 4);
-                // Glas hinter dem Fenster wie bei der Leiste
-                if (HwndSource.FromHwnd(_hwnd) is HwndSource hs && hs.CompositionTarget != null)
-                    hs.CompositionTarget.BackgroundColor = Colors.Transparent;
-                var m = new MARGINS { l = -1, r = -1, t = -1, b = -1 };
-                DwmExtendFrameIntoClientArea(_hwnd, ref m);
-                Native.EnableBlur(_hwnd, true, Theme.BlurTint);
+                // Durchsichtig mit weichen Ecken, von der Grafikkarte gezeichnet (kein grauer Kasten)
+                Native.MakeDwmTransparent(_hwnd);
             };
             Closed += (_, _) => { ClearThumbs(); Closing2?.Invoke(); };
         }
@@ -104,8 +97,10 @@ namespace Glasleiste
             double ox = Math.Clamp((anchorDip.X - Left) / ActualWidth, 0, 1);
             _card.RenderTransformOrigin = new Point(ox, 1);
             var origin = new Point(ox * ActualWidth, ActualHeight);
-            PopAnimator.Run(_hwnd, _card, _pop, new Point(ox, 1), 16,
-                new BackEase { Amplitude = 0.3, EasingMode = EasingMode.EaseOut }, 0.15, 260,
+            _card.Opacity = 0;
+            _card.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(140)));
+            PopAnimator.Run(IntPtr.Zero, _card, _pop, new Point(ox, 1), 16,
+                new CubicEase { EasingMode = EasingMode.EaseOut }, 0.6, 220,
                 f => UpdateThumbs(origin, f));
         }
 
@@ -178,7 +173,7 @@ namespace Glasleiste
                 {
                     dwFlags = 0x1 | 0x4 | 0x8 | 0x10, // Ziel, Deckkraft, sichtbar, nur Inhalt
                     rcDestination = new RECT { L = (int)(l * _dpi), T = (int)(t * _dpi), R = (int)(r * _dpi), B = (int)(b * _dpi) },
-                    opacity = (byte)(255 * Math.Clamp((f - 0.15) / 0.85, 0, 1)),
+                    opacity = (byte)(255 * Math.Clamp((f - 0.6) / 0.4, 0, 1)),
                     fVisible = true,
                     fSourceClientAreaOnly = false
                 };
