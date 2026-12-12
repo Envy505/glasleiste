@@ -457,7 +457,12 @@ namespace Glasleiste
             Sheen.Opacity = App.Settings.GlassStyle == "matt" ? 0 : _rimOpacity * 0.8 * g;
             Halo.Opacity = _rimOpacity * 0.55 * g;
 
-            if (resized && _revealed) Dispatcher.BeginInvoke(DispatcherPriority.Render, new Action(SyncGlass));
+            if (resized && _revealed)
+            {
+                // Sofort mitziehen, damit das Glas beim Schrumpfen nicht kurz übersteht
+                Bar.UpdateLayout();
+                SyncGlass();
+            }
             if (resized || _sliding || _wasExtra != (_totalExtra > 0.5)) { _wasExtra = _totalExtra > 0.5; UpdateRegion(); }
             if (_sliding) moving = true;
 

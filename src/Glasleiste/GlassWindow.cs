@@ -53,8 +53,10 @@ namespace Glasleiste
         public void Place(int x, int y, int w, int h, int radius)
         {
             if (_hwnd == IntPtr.Zero || w <= 2 || h <= 2) return;
-            // 1 Pixel nach innen, damit das Glas nie hinter dem runden Rand hervorschaut
-            x += 1; y += 1; w -= 2; h -= 2; radius = Math.Max(0, radius - 1);
+            // Ein paar Pixel nach innen: Windows kann die Glas-Form nur mit Treppenstufen schneiden.
+            // So liegt die Kante immer unter dem weichen Rand der Leiste und schaut nie grau hervor.
+            const int inset = 3;
+            x += inset; y += inset; w -= 2 * inset; h -= 2 * inset; radius = Math.Max(0, radius - inset);
             if (x == _x && y == _y && w == _w && h == _h && radius == _r) return;
             bool sizeChanged = w != _w || h != _h || radius != _r;
             _x = x; _y = y; _w = w; _h = h; _r = radius;
