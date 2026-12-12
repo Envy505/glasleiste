@@ -131,7 +131,7 @@
 
             <!-- Die Leiste selbst -->
             <Border x:Name="Bar" CornerRadius="22" Padding="7" BorderThickness="1.5"
-                    MouseRightButtonUp="Bar_RightClick">
+                    MouseRightButtonUp="Bar_RightClick" MouseLeftButtonDown="Bar_LeftDown">
                 <Border.Background>
                     <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
                         <GradientStop x:Name="Tint1" Color="#38FFFFFF" Offset="0"/>
@@ -176,13 +176,19 @@
                             </RadialGradientBrush>
                         </Border.Background>
                     </Border>
-                    <Border x:Name="MediaPill" Style="{StaticResource Pill}" Width="250" Padding="10,0">
+                    <Border x:Name="MediaPill" Style="{StaticResource Pill}" Width="250" Padding="10,0" MouseWheel="Media_Wheel">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
+                            <!-- Testmodus: Albumcover statt Wellen -->
+                            <Border x:Name="CoverBox" Width="30" Height="30" CornerRadius="7" Margin="0,0,9,0" VerticalAlignment="Center" Visibility="Collapsed">
+                                <Border.Background>
+                                    <ImageBrush x:Name="CoverImage" Stretch="UniformToFill"/>
+                                </Border.Background>
+                            </Border>
                             <StackPanel x:Name="Waves" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,9,0" Height="18">
                                 <Rectangle x:Name="W1" Width="3" Height="18" RadiusX="1.5" RadiusY="1.5" Margin="1,0" VerticalAlignment="Bottom" RenderTransformOrigin="0.5,1"><Rectangle.RenderTransform><ScaleTransform ScaleY="0.25"/></Rectangle.RenderTransform></Rectangle>
                                 <Rectangle x:Name="W2" Width="3" Height="18" RadiusX="1.5" RadiusY="1.5" Margin="1,0" VerticalAlignment="Bottom" RenderTransformOrigin="0.5,1"><Rectangle.RenderTransform><ScaleTransform ScaleY="0.25"/></Rectangle.RenderTransform></Rectangle>
@@ -355,6 +361,17 @@
                         <CheckBox x:Name="AutoHideBox" Content="Ausblenden, aufploppen am unteren Rand" Foreground="#EEF2F8" Margin="0,14,0,0" Click="AutoHide_Click"/>
                         <CheckBox x:Name="AutostartBox" Content="Mit Windows starten" Foreground="#EEF2F8" Margin="0,8,0,0" Click="Autostart_Click"/>
                         <CheckBox x:Name="UpdateBox" Content="Automatisch aktualisieren" Foreground="#EEF2F8" Margin="0,8,0,0" Click="Update_Click"/>
+
+                        <Border Margin="0,14,0,0" Padding="10,8" CornerRadius="10" Background="#10FFFFFF">
+                            <StackPanel>
+                                <DockPanel>
+                                    <ToggleButton x:Name="TestModeToggle" DockPanel.Dock="Right" Content="Aus" Padding="14,5" Click="TestMode_Click"/>
+                                    <TextBlock Text="Testmodus" FontSize="13" FontWeight="SemiBold" Foreground="#EEF2F8" VerticalAlignment="Center"/>
+                                </DockPanel>
+                                <TextBlock Foreground="#99A3B5" FontSize="11.5" TextWrapping="Wrap" Margin="0,6,0,0"
+                                           Text="Neue Ideen zum Ausprobieren: Albumcover mit passendem Leuchten, Mausrad auf Musik = Lautstärke, Mausrad auf App = Fenster durchblättern, mittlere Maustaste auf App = neues Fenster, Doppelklick auf freie Stelle = Desktop."/>
+                            </StackPanel>
+                        </Border>
                         <DockPanel Margin="0,14,0,0">
                             <ToggleButton x:Name="UpdateNow" DockPanel.Dock="Right" Content="Nach Updates suchen" Padding="12,6" Click="UpdateNow_Click"/>
                             <TextBlock x:Name="VersionText" Foreground="#99A3B5" FontSize="11.5" VerticalAlignment="Center"/>

@@ -21,6 +21,16 @@ Eine eigene, schwebende Taskleiste aus Glas für Windows 11. Selbst gebaut, der 
 
 Die App braucht keine Installation und keine Administrator-Rechte.
 
+## Testmodus
+
+In den Einstellungen gibt es den Schalter „Testmodus“ mit neuen Ideen zum Ausprobieren. Aus = alles wie vorher.
+
+- Albumcover im Musik-Player, Leuchten in der Farbe des Covers
+- Mausrad auf dem Musik-Player = Lautstärke
+- Mausrad auf einer App = durch ihre offenen Fenster blättern
+- Mittlere Maustaste auf einer App = neues Fenster
+- Doppelklick auf eine freie Stelle der Leiste = Desktop anzeigen
+
 ## Updates
 
 Die Glasleiste aktualisiert sich selbst. Kurz nach dem Start und dann alle 6 Stunden schaut sie hier bei GitHub nach einer neuen Version. Gibt es eine, wird sie heruntergeladen, mit der Prüfsumme kontrolliert und die Leiste startet kurz neu. Deine Einstellungen bleiben.

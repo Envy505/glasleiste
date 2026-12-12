@@ -128,6 +128,21 @@ namespace Glasleiste
         [DllImport("user32.dll")]
         private static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
 
+        public static void PressKey(byte vk)
+        {
+            keybd_event(vk, 0, 0, UIntPtr.Zero);
+            keybd_event(vk, 0, 0x0002, UIntPtr.Zero);
+        }
+
+        /// <summary>Windows+D: Desktop anzeigen.</summary>
+        public static void ShowDesktop()
+        {
+            keybd_event(0x5B, 0, 0, UIntPtr.Zero);
+            keybd_event(0x44, 0, 0, UIntPtr.Zero);
+            keybd_event(0x44, 0, 0x0002, UIntPtr.Zero);
+            keybd_event(0x5B, 0, 0x0002, UIntPtr.Zero);
+        }
+
         public static void PressWinKey()
         {
             const byte VK_LWIN = 0x5B;

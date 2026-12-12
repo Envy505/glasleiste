@@ -220,6 +220,9 @@ namespace Glasleiste
                 button.MouseRightButtonUp += (_, e) => { ShowTileMenu(tile); e.Handled = true; };
                 button.PreviewMouseLeftButtonDown += (_, e) => { _pressTile = tile; _pressX = e.GetPosition(AppsPanel).X; };
                 button.MouseEnter += (_, _) => { _hoverTile = tile; _hoverTimer.Stop(); _hoverTimer.Start(); };
+                // Testmodus: mittlere Maustaste = neues Fenster, Mausrad = Fenster durchblättern
+                button.MouseUp += (_, e) => { if (App.Settings.TestMode && e.ChangedButton == MouseButton.Middle) { StartApp(tile); e.Handled = true; } };
+                button.MouseWheel += (_, e) => { if (App.Settings.TestMode) { CycleWindows(tile, e.Delta < 0 ? 1 : -1); e.Handled = true; } };
                 button.MouseLeave += (_, _) => { if (_hoverTile == tile) { _hoverTile = null; _hoverTimer.Stop(); } };
             }
 
@@ -268,6 +271,44 @@ namespace Glasleiste
                 return;
             }
             StartApp(tile);
+        }
+
+        private void CycleWindows(Tile tile, int dir)
+        {
+            if (tile.App == null) return;
+            var wins = WindowTracker.For(tile.App, WindowTracker.Snapshot());
+            if (wins.Count == 0) return;
+            int i = wins.FindIndex(w => w.Hwnd == WindowTracker.LastForeground);
+            int next = i < 0 ? 0 : (i + dir + wins.Count) % wins.Count;
+            WindowTracker.Activate(wins[next].Hwnd);
+            ClosePreview();
+        }
+
+        // Testmodus: Doppelklick auf eine freie Stelle der Leiste zeigt den Desktop
+        private void Bar_LeftDown(object sender, MouseButtonEventArgs e)
+        {
+            if (!App.Settings.TestMode || e.ClickCount != 2) return;
+            if (e.OriginalSource == Bar || e.OriginalSource == BarContent || e.OriginalSource == AppsPanel)
+            {
+                Native.ShowDesktop();
+                e.Handled = true;
+            }
+        }
+
+        // Testmodus: Mausrad auf dem Musik-Player ändert die Lautstärke
+        private void Media_Wheel(object sender, MouseWheelEventArgs e)
+        {
+            if (!App.Settings.TestMode) return;
+            Native.PressKey(e.Delta > 0 ? (byte)0xAF : (byte)0xAE); // Lauter / Leiser
+            e.Handled = true;
+        }
+
+        private void TestMode_Click(object sender, RoutedEventArgs e)
+        {
+            App.Settings.TestMode = TestModeToggle.IsChecked == true;
+            App.Settings.Save();
+            TestModeToggle.Content = App.Settings.TestMode ? "An" : "Aus";
+            UpdateMedia();
         }
 
         private void StartApp(Tile tile)
@@ -953,6 +994,8 @@ namespace Glasleiste
             AutostartBox.IsChecked = Autostart.IsEnabled;
             UpdateBox.IsChecked = App.Settings.AutoUpdate;
             AutoHideBox.IsChecked = App.Settings.AutoHide;
+            TestModeToggle.IsChecked = App.Settings.TestMode;
+            TestModeToggle.Content = App.Settings.TestMode ? "An" : "Aus";
             StyleLiquid.IsChecked = App.Settings.GlassStyle != "matt";
             StyleMatt.IsChecked = App.Settings.GlassStyle == "matt";
             VersionText.Text = $"Version {Updater.Current}";
@@ -1131,6 +1174,18 @@ namespace Glasleiste
                 MediaArtist.Text = _media.Artist;
             }
 
+            // Testmodus: Albumcover zeigen und in seiner Farbe leuchten
+            bool showCover = App.Settings.TestMode && _media.Cover != null && _media.HasSession;
+            CoverBox.Visibility = showCover ? Visibility.Visible : Visibility.Collapsed;
+            Waves.Visibility = showCover ? Visibility.Collapsed : Visibility.Visible;
+            CoverImage.ImageSource = showCover ? _media.Cover : null;
+            var glowColor = showCover && _media.CoverColor is { } cc ? cc : _accent;
+            MediaGlowStop.Color = Color.FromArgb(0x80, glowColor.R, glowColor.G, glowColor.B);
+            MediaGlowEnd.Color = Color.FromArgb(0, glowColor.R, glowColor.G, glowColor.B);
+            var progressBrush = new SolidColorBrush(glowColor);
+            progressBrush.Freeze();
+            MediaProgress.Fill = progressBrush;
+
             PlayIcon.Data = Geometry.Parse(_media.IsPlaying
                 ? "M6,5 h4 v14 h-4 z M14,5 h4 v14 h-4 z"
                 : "M7,5 L19,12 L7,19 Z");
@@ -1140,7 +1195,7 @@ namespace Glasleiste
 
             foreach (var sb in _waveAnims)
             {
-                if (_media.IsPlaying) sb.Begin(this, true);
+                if (_media.IsPlaying && !showCover) sb.Begin(this, true);
                 else sb.Stop(this);
             }
             UpdateMediaProgress();
