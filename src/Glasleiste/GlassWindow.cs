@@ -38,7 +38,8 @@ namespace Glasleiste
         {
             if (_hwnd == IntPtr.Zero) return;
             // Tönung im Format AABBGGRR
-            Native.EnableBlur(_hwnd, true, matt ? Theme.BlurTint : 0x26140F0Au);
+            // Flüssiges Glas: neutral dunkel, damit die Leiste zu dunklen Hintergründen passt
+            Native.EnableBlur(_hwnd, true, matt ? Theme.BlurTint : 0xEB0A0A0Au);
         }
 
         /// <summary>Glas aus dem Bild schieben (während die Leiste versteckt ist).</summary>

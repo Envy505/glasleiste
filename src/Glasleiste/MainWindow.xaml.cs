@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Collections.Specialized;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -17,7 +16,8 @@ namespace Glasleiste
 {
     public partial class MainWindow : Window
     {
-        private const double TileSize = 44;
+        private const double FullTileSize = 44, MinTileSize = 26;
+        private double TileSize = FullTileSize; // wird nur kleiner, wenn sonst nicht alle Apps auf den Bildschirm passen
         private const double TileGap = 3;
         private const double MagnifyRange = 110; // wie weit die Vergrößerung zu den Nachbarn reicht (Pixel)
 
@@ -63,6 +63,9 @@ namespace Glasleiste
         {
             public PinnedApp? App; // null = Start-Knopf
             public bool IsStart => App == null;
+            public string? RunningKey; // gesetzt = geöffnete App, die nicht angeheftet ist
+            public DateTime MissingSince = DateTime.MaxValue;
+            public Button Button = null!;
             public double ShiftTarget;
             public Grid Root = null!;
             public ScaleTransform Scale = null!;
@@ -86,6 +89,7 @@ namespace Glasleiste
             ApplyGlassStyle();
             BuildSettings();
             BuildCalendarHead();
+            WatchPopupClosing(VolumePopup, CalendarPopup, SettingsPopup);
 
             _glass.Show();
             Owner = _glass; // so liegt die Leiste immer über dem Glas
@@ -95,10 +99,10 @@ namespace Glasleiste
                 _hwnd = new WindowInteropHelper(this).Handle;
                 Native.MakeToolWindow(_hwnd, false);
                 Native.MakeDwmTransparent(_hwnd);
+                HwndSource.FromHwnd(_hwnd)?.AddHook(OnWindowMessage);
             };
 
             ReloadApps();
-            RefreshShelf();
             UpdateClock();
             UpdateVolumeIcon();
             BarBase.Visibility = App.Settings.Blur ? Visibility.Collapsed : Visibility.Visible;
@@ -109,6 +113,8 @@ namespace Glasleiste
 
             WindowTracker.StartWatchingForeground();
             WindowTracker.ForegroundChanged += () => Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(UpdateRunningDots));
+            WindowTracker.ForegroundChanged += () => Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(UpdateDesktopState));
+            UpdateDesktopState();
             _hoverTimer.Tick += (_, _) => OnHoverTimer();
 
             _glowTimer.Tick += (_, _) => UpdateGlow();
@@ -134,6 +140,7 @@ namespace Glasleiste
             MediaGlowStop.Color = Color.FromArgb(0x80, a.R, a.G, a.B);
             MediaGlowEnd.Color = Color.FromArgb(0, a.R, a.G, a.B);
             foreach (var t in _tiles) t.Dot.Fill = new SolidColorBrush(a);
+            ((GradientStop)RimBrush.GradientStops[0]).Color = a; // Mitte in der Leuchtfarbe statt weiß
             RimAccent.Color = Color.FromArgb(0xCC, a.R, a.G, a.B);
             ((GradientStop)RimBrush.GradientStops[2]).Color = Color.FromArgb(0, a.R, a.G, a.B);
             var brush = new SolidColorBrush(a);
@@ -163,12 +170,137 @@ namespace Glasleiste
             Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(FitWindow));
         }
 
+        // ================= Geöffnete Apps, die nicht angeheftet sind =================
+
+        private readonly List<string> _runningKeys = new(); // Reihenfolge, in der die Apps geöffnet wurden
+        private DispatcherTimer? _goneTimer;
+
+        private static List<AppWindow> WindowsOf(Tile tile, List<AppWindow> all) =>
+            tile.App == null ? new List<AppWindow>()
+            : tile.RunningKey != null ? all.FindAll(w => WindowTracker.GroupKey(w) == tile.RunningKey)
+            : WindowTracker.For(tile.App, all);
+
+        /// <summary>Hinter den angehefteten Programmen stehen alle anderen offenen Apps, wie in der Windows-Taskleiste.</summary>
+        private void SyncRunningApps(List<AppWindow> all)
+        {
+            if (_dragging) return;
+            var covered = new HashSet<IntPtr>();
+            foreach (var t in _tiles)
+                if (t.App != null && t.RunningKey == null)
+                    foreach (var w in WindowTracker.For(t.App, all)) covered.Add(w.Hwnd);
+
+            var open = new Dictionary<string, AppWindow>();
+            foreach (var w in all)
+                if (!covered.Contains(w.Hwnd) && WindowTracker.GroupKey(w) is { } key) open.TryAdd(key, w);
+
+            bool changed = false;
+            foreach (var t in _tiles.Where(t => t.RunningKey != null).ToList())
+            {
+                if (open.ContainsKey(t.RunningKey!)) { t.MissingSince = DateTime.MaxValue; continue; }
+                // Kurz warten: beim Starten wechseln viele Apps vom Ladebild zum richtigen Fenster
+                if (t.MissingSince == DateTime.MaxValue) { t.MissingSince = DateTime.Now; CheckAgainSoon(); continue; }
+                if ((DateTime.Now - t.MissingSince).TotalMilliseconds < 500) continue;
+                if (_previewTile == t) ClosePreview();
+                if (_hoverTile == t) { _hoverTile = null; _hoverTimer.Stop(); }
+                _tiles.Remove(t);
+                AppsPanel.Children.Remove(t.Root);
+                _runningKeys.Remove(t.RunningKey!);
+                changed = true;
+            }
+            _runningKeys.RemoveAll(k => !open.ContainsKey(k) && !_tiles.Exists(t => t.RunningKey == k));
+            foreach (var key in open.Keys) if (!_runningKeys.Contains(key)) _runningKeys.Add(key);
+
+            foreach (var key in _runningKeys)
+            {
+                if (_tiles.Exists(t => t.RunningKey == key)) continue;
+                try
+                {
+                    var tile = CreateTile(PinnedApps.FromWindow(open[key]), key);
+                    _tiles.Add(tile);
+                    AppsPanel.Children.Add(tile.Root);
+                    tile.Root.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)));
+                    changed = true;
+                }
+                catch (Exception ex) { App.Log("Offene App anzeigen: " + ex.Message); }
+            }
+            if (!changed) return;
+            for (int i = 0; i < _tiles.Count; i++) _tiles[i].Index = i;
+            StartAnimating();
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(FitWindow));
+        }
+
+        private void CheckAgainSoon()
+        {
+            if (_goneTimer == null)
+            {
+                _goneTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
+                _goneTimer.Tick += (_, _) => { _goneTimer.Stop(); UpdateRunningDots(); };
+            }
+            _goneTimer.Stop();
+            _goneTimer.Start();
+        }
+
+        // ================= Platz auf dem Bildschirm =================
+
+        private const double EdgeSpace = 60; // bleibt links und rechts frei, auch damit Symbole beim Vergrößern Platz haben
+        private const double MediaFull = 250, MediaNarrow = 200, MediaButtons = 146, MediaMini = 90;
+        private double _fittedScreen;
+
+        /// <summary>
+        /// Passen nicht alle Apps auf den Bildschirm, wird zuerst die Musikleiste schmaler:
+        /// kürzerer Titel, dann nur noch Cover und Knöpfe, dann nur Cover und Pause.
+        /// Erst wenn das nicht reicht, werden die Symbole kleiner.
+        /// </summary>
+        private void FitContent()
+        {
+            Bar.UpdateLayout();
+            if (Bar.ActualWidth <= 0) return; // noch nie gezeigt: OnSlowTick versucht es wieder
+            _fittedScreen = SystemParameters.PrimaryScreenWidth;
+            double other = NaturalWidth() - MediaPill.ActualWidth - _tiles.Count * (TileSize + 2 * TileGap);
+            double free = _fittedScreen - 2 * EdgeSpace - other - _tiles.Count * (FullTileSize + 2 * TileGap);
+
+            double media = free >= MediaNarrow ? Math.Min(Math.Floor(free), MediaFull) : free >= MediaButtons ? MediaButtons : MediaMini;
+            double size = free >= MediaMini ? FullTileSize
+                : Math.Clamp(Math.Floor(FullTileSize - (MediaMini - free) / _tiles.Count), MinTileSize, FullTileSize);
+            if (media == MediaPill.Width && size == TileSize) return;
+
+            MediaPill.Width = media;
+            MediaText.Visibility = media >= MediaNarrow ? Visibility.Visible : Visibility.Collapsed;
+            PrevButton.Visibility = NextButton.Visibility = media >= MediaButtons ? Visibility.Visible : Visibility.Collapsed;
+            if (size != TileSize)
+            {
+                TileSize = size;
+                AppsPanel.VerticalAlignment = size < FullTileSize ? VerticalAlignment.Center : VerticalAlignment.Bottom;
+                foreach (var t in _tiles) ApplyTileSize(t);
+            }
+            Bar.UpdateLayout();
+            UpdateMediaProgress();
+        }
+
+        private void ApplyTileSize(Tile t)
+        {
+            t.Root.Width = t.Root.Height = TileSize;
+            t.Button.LayoutTransform = TileSize < FullTileSize ? new ScaleTransform(TileSize / FullTileSize, TileSize / FullTileSize) : Transform.Identity;
+        }
+
+        /// <summary>Wie viel breiter die Symbole im Moment durch das Vergrößern sind.</summary>
+        private double ExtraWidth() => _tiles.Sum(t => t.Root.Margin.Left + t.Root.Margin.Right - 2 * TileGap);
+
+        /// <summary>
+        /// So breit will die Leiste ohne Vergrößerung sein. Bar.ActualWidth taugt dafür nicht:
+        /// das hört an der Fensterbreite auf, auch wenn der Inhalt breiter ist.
+        /// </summary>
+        private double NaturalWidth() =>
+            BarContent.Children.OfType<UIElement>().Sum(e => e.DesiredSize.Width) - ExtraWidth()
+            + Bar.Padding.Left + Bar.Padding.Right + Bar.BorderThickness.Left + Bar.BorderThickness.Right;
+
         /// <summary>Fensterbreite = Leiste ohne Vergrößerung + Platz zum Wachsen.</summary>
         private void FitWindow()
         {
-            double natural = Bar.ActualWidth - _totalExtra;
-            if (natural <= 0) return;
-            double w = Math.Ceiling(natural + 2 * SideReserve);
+            FitContent();
+            if (Bar.ActualWidth <= 0) return;
+            double natural = NaturalWidth();
+            double w = Math.Ceiling(Math.Max(natural, Math.Min(natural + 2 * SideReserve, SystemParameters.PrimaryScreenWidth)));
             if (Math.Abs(Width - w) > 0.5) Width = w;
             Reposition();
         }
@@ -184,9 +316,9 @@ namespace Glasleiste
             return g;
         }
 
-        private Tile CreateTile(PinnedApp? app)
+        private Tile CreateTile(PinnedApp? app, string? runningKey = null)
         {
-            var tile = new Tile { App = app };
+            var tile = new Tile { App = app, RunningKey = runningKey };
             tile.Scale = new ScaleTransform(1, 1);
             tile.Shift = new TranslateTransform();
             tile.Hop = new TranslateTransform();
@@ -208,19 +340,22 @@ namespace Glasleiste
             {
                 Style = (Style)FindResource("IconButton"),
                 Background = (Brush)FindResource("TileFill"),
-                Width = TileSize,
-                Height = TileSize,
+                Width = FullTileSize,
+                Height = FullTileSize,
                 Content = img
             };
+            tile.Button = button;
+            System.Windows.Automation.AutomationProperties.SetName(button, app?.Name ?? "Start"); // für Vorleseprogramme
             if (app == null)
             {
-                button.Click += (_, _) => Native.PressWinKey();
+                button.Click += (_, _) => ToggleStartMenu();
             }
             else
             {
                 button.Click += (_, _) => LaunchTile(tile);
                 button.MouseRightButtonUp += (_, e) => { ShowTileMenu(tile); e.Handled = true; };
-                button.PreviewMouseLeftButtonDown += (_, e) => { _pressTile = tile; _pressX = e.GetPosition(AppsPanel).X; };
+                if (runningKey == null) // sortieren lassen sich nur angeheftete Programme
+                    button.PreviewMouseLeftButtonDown += (_, e) => { _pressTile = tile; _pressX = e.GetPosition(AppsPanel).X; };
                 button.MouseEnter += (_, _) => { _hoverTile = tile; _hoverTimer.Stop(); _hoverTimer.Start(); };
                 // Testmodus: mittlere Maustaste = neues Fenster, Mausrad = Fenster durchblättern
                 // Mittlere Maustaste = neues Fenster, Mausrad = durch die Fenster blättern
@@ -251,6 +386,7 @@ namespace Glasleiste
             };
             tile.Root.Children.Add(button);
             tile.Root.Children.Add(tile.Dot);
+            ApplyTileSize(tile);
             return tile;
         }
 
@@ -258,7 +394,7 @@ namespace Glasleiste
         private void LaunchTile(Tile tile)
         {
             if (tile.App == null) return;
-            var wins = WindowTracker.For(tile.App, WindowTracker.Snapshot());
+            var wins = WindowsOf(tile, WindowTracker.Snapshot());
             if (wins.Count == 1)
             {
                 var w = wins[0];
@@ -279,7 +415,7 @@ namespace Glasleiste
         private void CycleWindows(Tile tile, int dir)
         {
             if (tile.App == null) return;
-            var wins = WindowTracker.For(tile.App, WindowTracker.Snapshot());
+            var wins = WindowsOf(tile, WindowTracker.Snapshot());
             if (wins.Count == 0) return;
             int i = wins.FindIndex(w => w.Hwnd == WindowTracker.LastForeground);
             int next = i < 0 ? 0 : (i + dir + wins.Count) % wins.Count;
@@ -346,8 +482,39 @@ namespace Glasleiste
             catch { }
         }
 
+        // ---------- Fenster der Leiste per zweitem Klick schließen ----------
+        private System.Windows.Controls.Primitives.Popup? _closedByPress;
+        private DateTime _closedByPressAt;
+
+        /// <summary>
+        /// Beim Drücken auf den eigenen Knopf schließt sich ein offenes Fenster von selbst.
+        /// Das merken wir uns, damit das Loslassen es nicht gleich wieder öffnet.
+        /// </summary>
+        private void WatchPopupClosing(params System.Windows.Controls.Primitives.Popup[] popups)
+        {
+            var isOpen = System.ComponentModel.DependencyPropertyDescriptor.FromProperty(
+                System.Windows.Controls.Primitives.Popup.IsOpenProperty, typeof(System.Windows.Controls.Primitives.Popup));
+            foreach (var popup in popups)
+                isOpen.AddValueChanged(popup, (_, _) =>
+                {
+                    if (popup.IsOpen || Mouse.LeftButton != MouseButtonState.Pressed) return;
+                    if (popup.PlacementTarget is not FrameworkElement button) return;
+                    if (!new Rect(button.RenderSize).Contains(Mouse.GetPosition(button))) return;
+                    _closedByPress = popup;
+                    _closedByPressAt = DateTime.Now;
+                });
+        }
+
+        private bool ClosedByThisClick(System.Windows.Controls.Primitives.Popup popup)
+        {
+            bool yes = _closedByPress == popup && (DateTime.Now - _closedByPressAt).TotalSeconds < 1;
+            _closedByPress = null;
+            return yes;
+        }
+
         private void Volume_Click(object sender, MouseButtonEventArgs e)
         {
+            if (ClosedByThisClick(VolumePopup)) return;
             if (VolumePopup.IsOpen) { VolumePopup.IsOpen = false; return; }
             VolumePopup.IsOpen = true;
         }
@@ -533,6 +700,7 @@ namespace Glasleiste
 
         private void StartApp(Tile tile)
         {
+            if (tile.App is { CanStart: false }) return;
             // Hüpfen: zweimal hoch und runter
             var hop = new DoubleAnimationUsingKeyFrames { Duration = TimeSpan.FromMilliseconds(1100) };
             hop.KeyFrames.Add(new EasingDoubleKeyFrame(0, KeyTime.FromPercent(0)));
@@ -569,8 +737,8 @@ namespace Glasleiste
             menu.Items.Add(new Separator());
             var newWin = new MenuItem { Header = "Neues Fenster" };
             newWin.Click += (_, _) => StartApp(tile);
-            menu.Items.Add(newWin);
-            var wins = WindowTracker.For(tile.App, WindowTracker.Snapshot());
+            if (tile.App.CanStart) menu.Items.Add(newWin);
+            var wins = WindowsOf(tile, WindowTracker.Snapshot());
             foreach (var w in wins)
             {
                 string t = w.Title.Length > 50 ? w.Title[..50] + " …" : w.Title;
@@ -585,10 +753,20 @@ namespace Glasleiste
                 closeAll.Click += (_, _) => { foreach (var w in wins) WindowTracker.Close(w.Hwnd); };
                 menu.Items.Add(closeAll);
             }
-            menu.Items.Add(new Separator());
-            menu.Items.Add(left);
-            menu.Items.Add(right);
-            menu.Items.Add(remove);
+            if (tile.RunningKey == null)
+            {
+                menu.Items.Add(new Separator());
+                menu.Items.Add(left);
+                menu.Items.Add(right);
+                menu.Items.Add(remove);
+            }
+            else if (tile.App.CanStart)
+            {
+                var pin = new MenuItem { Header = "An die Leiste anheften" };
+                pin.Click += (_, _) => AddItem(tile.App.Item);
+                menu.Items.Add(new Separator());
+                menu.Items.Add(pin);
+            }
             menu.IsOpen = true;
         }
 
@@ -637,10 +815,11 @@ namespace Glasleiste
         private void UpdateRunningDots()
         {
             var all = WindowTracker.Snapshot();
+            SyncRunningApps(all);
             foreach (var t in _tiles)
             {
                 if (t.App == null) continue;
-                var wins = WindowTracker.For(t.App, all);
+                var wins = WindowsOf(t, all);
                 bool active = wins.Exists(w => w.Hwnd == WindowTracker.LastForeground);
                 t.Dot.Visibility = wins.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
                 t.Dot.Width = active ? 14 : 5; // aktive App bekommt einen längeren Strich
@@ -715,7 +894,6 @@ namespace Glasleiste
             else _rimOpacity = _rimTarget;
             double g = Math.Clamp(App.Settings.GlowStrength, 0, 1);
             Rim.Opacity = _rimOpacity * g;
-            Sheen.Opacity = App.Settings.GlassStyle == "matt" ? 0 : _rimOpacity * 0.8 * g;
             Halo.Opacity = _rimOpacity * 0.55 * g;
 
             if (resized && _revealed)
@@ -742,7 +920,7 @@ namespace Glasleiste
             var tile = _hoverTile;
             if (tile?.App == null || _dragging || !tile.Root.IsMouseOver) return;
             if (_previewTile == tile && _preview != null) return;
-            var wins = WindowTracker.For(tile.App, WindowTracker.Snapshot());
+            var wins = WindowsOf(tile, WindowTracker.Snapshot());
             if (wins.Count == 0) { ClosePreview(); return; }
             ShowPreview(tile, wins);
         }
@@ -808,7 +986,7 @@ namespace Glasleiste
             double step = TileSize + 2 * TileGap;
             tile.Shift.X = dx;
             int slot = (int)Math.Round(tile.Index + dx / step);
-            slot = Math.Clamp(slot, 1, _tiles.Count - 1); // Platz 0 gehört dem Start-Knopf
+            slot = Math.Clamp(slot, 1, _tiles.Count(t => t.RunningKey == null) - 1); // Platz 0 gehört dem Start-Knopf
             _dragSlot = slot;
 
             foreach (var t in _tiles)
@@ -926,7 +1104,6 @@ namespace Glasleiste
         public void HideBar()
         {
             _barShown = false;
-            ShelfPopup.IsOpen = false;
             SettingsPopup.IsOpen = false;
             Hide();
             _glass.Hide();
@@ -960,8 +1137,6 @@ namespace Glasleiste
 
             RimBrush.Center = local;
             RimBrush.GradientOrigin = local;
-            SheenBrush.Center = local;
-            SheenBrush.GradientOrigin = local;
 
             // Leuchten außen: gleiche Stelle wie der Rand (um den Rand-Abstand verschoben)
             var g2 = new Point(local.X + 8, local.Y + 8);
@@ -971,7 +1146,11 @@ namespace Glasleiste
 
         // ================= Ausblenden und Aufploppen (wie beim Mac) =================
 
-        private bool AnythingOpen => ShelfPopup.IsOpen || VolumePopup.IsOpen || SettingsPopup.IsOpen || CalendarPopup.IsOpen || _openMenus > 0 || _dragging || _preview != null;
+        private bool AnythingOpen => VolumePopup.IsOpen || SettingsPopup.IsOpen || CalendarPopup.IsOpen || _openMenus > 0 || _dragging || _preview != null;
+
+        private bool _onDesktop; // true = gerade ist der Desktop vorne, keine App
+
+        private void UpdateDesktopState() => _onDesktop = WindowTracker.IsDesktopActive() ?? _onDesktop;
 
         private void UpdateAutoHide(Native.POINT c)
         {
@@ -980,6 +1159,14 @@ namespace Glasleiste
 
             if (!App.Settings.AutoHide)
             {
+                if (!_revealed) Reveal();
+                return;
+            }
+
+            // Auf dem Desktop bleibt die Leiste dauerhaft da, in Apps versteckt sie sich
+            if (_onDesktop)
+            {
+                _awaySince = DateTime.MaxValue;
                 if (!_revealed) Reveal();
                 return;
             }
@@ -1045,6 +1232,7 @@ namespace Glasleiste
 
         private void Clock_Click(object sender, MouseButtonEventArgs e)
         {
+            if (ClosedByThisClick(CalendarPopup)) return;
             if (CalendarPopup.IsOpen) { CalendarPopup.IsOpen = false; return; }
             var today = DateTime.Today;
             _calMonth = new DateTime(today.Year, today.Month, 1);
@@ -1055,7 +1243,6 @@ namespace Glasleiste
         // Beim Öffnen: Stil wie die Leiste, sanft nach oben gleiten
         private void CalendarPopup_Opened(object? sender, EventArgs e) => Theme.Rise(CalCard, new Point(0.85, 1));
         private void SettingsPopup_Opened(object? sender, EventArgs e) => Theme.Rise(SettingsCard, new Point(0.06, 1));
-        private void ShelfPopup_Opened(object? sender, EventArgs e) => Theme.Rise(ShelfCard, new Point(0.4, 1));
 
         private void BuildCalendar()
         {
@@ -1121,7 +1308,9 @@ namespace Glasleiste
             _media.UpdateProgress();
             UpdateMediaProgress();
             CheckFullscreen();
+            UpdateDesktopState(); // auch wenn Fenster minimiert werden, ohne dass Windows Bescheid sagt
             if (_tick % 2 == 0) UpdateRunningDots();
+            if (_fittedScreen != SystemParameters.PrimaryScreenWidth) FitWindow(); // andere Auflösung, oder die Leiste war beim Start versteckt
             if (_tick % 3 == 0 && !VolumePopup.IsOpen) UpdateVolumeIcon();
         }
 
@@ -1170,7 +1359,7 @@ namespace Glasleiste
         // ================= Einstellungen =================
 
         private bool _settingsReady;
-        private static readonly string[] Swatches = { "#7CF0B4", "#7FC4FF", "#FF8FB1", "#FFC66B", "#C9A4FF", "#FFFFFF" };
+        private static readonly string[] Swatches = { "#5940E7", "#7CF0B4", "#7FC4FF", "#FF8FB1", "#FFC66B", "#C9A4FF", "#FFFFFF" };
 
         private void BuildSettings()
         {
@@ -1228,6 +1417,7 @@ namespace Glasleiste
 
         private void Settings_Click(object sender, RoutedEventArgs e)
         {
+            if (ClosedByThisClick(SettingsPopup)) return;
             if (SettingsPopup.IsOpen) SettingsPopup.IsOpen = false;
             else OpenSettings();
         }
@@ -1277,9 +1467,10 @@ namespace Glasleiste
                 Tint1.Color = Tint2.Color = Tint3.Color = Color.FromArgb(a, 255, 255, 255);
                 return;
             }
-            Tint1.Color = Color.FromArgb((byte)(10 + 90 * t), 255, 255, 255);
-            Tint2.Color = Color.FromArgb((byte)(2 + 34 * t), 255, 255, 255);
-            Tint3.Color = Color.FromArgb((byte)(6 + 62 * t), 255, 255, 255);
+            // Fast schwarz; erst weit oben am Regler „Glas-Helligkeit“ wird es deutlich heller
+            Tint1.Color = Color.FromArgb((byte)(1 + 28 * t * t), 255, 255, 255);
+            Tint2.Color = Color.FromArgb((byte)(1 + 14 * t * t), 255, 255, 255);
+            Tint3.Color = Color.FromArgb((byte)(1 + 22 * t * t), 255, 255, 255);
         }
 
         private void MagSlider_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -1322,7 +1513,7 @@ namespace Glasleiste
         /// <summary>Offene Fenster (Einstellungen usw.) sofort im neuen Stil zeigen.</summary>
         private void RefreshOpenPanels()
         {
-            foreach (var (popup, card) in new[] { (SettingsPopup, SettingsCard), (ShelfPopup, ShelfCard), (CalendarPopup, CalCard), (VolumePopup, VolumeCard) })
+            foreach (var (popup, card) in new[] { (SettingsPopup, SettingsCard), (CalendarPopup, CalCard), (VolumePopup, VolumeCard) })
             {
                 if (!popup.IsOpen) continue;
                 Theme.ApplyPanel(card);
@@ -1346,7 +1537,31 @@ namespace Glasleiste
 
         // ================= Start =================
 
-        private void Start_Click(object sender, RoutedEventArgs e) => Native.PressWinKey();
+        private bool _startWasOpen; // war das Startmenü offen, als der Klick auf den Start-Knopf begann?
+
+        /// <summary>
+        /// Klick auf den Start-Knopf: der Leiste dabei keinen Fokus geben. Sonst schließt Windows das
+        /// Startmenü schon beim Drücken, und derselbe Klick würde es gleich wieder öffnen.
+        /// </summary>
+        private IntPtr OnWindowMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+        {
+            const int WM_MOUSEACTIVATE = 0x0021, MA_NOACTIVATE = 3;
+            if (msg != WM_MOUSEACTIVATE || _tiles.Count == 0 || !_tiles[0].Root.IsMouseOver) return IntPtr.Zero;
+            _startWasOpen = Native.IsStartMenuOpen();
+            handled = true;
+            return new IntPtr(MA_NOACTIVATE);
+        }
+
+        /// <summary>Startmenü öffnen, oder schließen, wenn es schon offen ist.</summary>
+        private void ToggleStartMenu()
+        {
+            bool wasOpen = _startWasOpen;
+            _startWasOpen = false;
+            if (wasOpen && !Native.IsStartMenuOpen()) return; // ist durch den Klick schon zugegangen
+            Native.PressWinKey();
+        }
+
+        private void Start_Click(object sender, RoutedEventArgs e) => ToggleStartMenu();
 
         private void Bar_RightClick(object sender, MouseButtonEventArgs e)
         {
@@ -1445,145 +1660,5 @@ namespace Glasleiste
         private void PlayPause_Click(object sender, RoutedEventArgs e) => _media.PlayPause();
         private void Next_Click(object sender, RoutedEventArgs e) => _media.Next();
         private void Prev_Click(object sender, RoutedEventArgs e) => _media.Previous();
-
-        // ================= Ablagefach =================
-
-        private void Shelf_DragEnter(object sender, DragEventArgs e)
-        {
-            e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
-            ShelfPill.BorderBrush = new SolidColorBrush(_accent);
-        }
-
-        private void Shelf_DragLeave(object sender, DragEventArgs e)
-        {
-            ShelfPill.BorderBrush = (Brush)FindResource("TileEdge");
-        }
-
-        private void Shelf_Drop(object sender, DragEventArgs e)
-        {
-            ShelfPill.BorderBrush = (Brush)FindResource("TileEdge");
-            if (e.Data.GetData(DataFormats.FileDrop) is string[] files) AddToShelf(files);
-            e.Handled = true;
-        }
-
-        private void AddToShelf(IEnumerable<string> paths)
-        {
-            foreach (var p in paths)
-                if (!App.Settings.ShelfFiles.Contains(p, StringComparer.OrdinalIgnoreCase))
-                    App.Settings.ShelfFiles.Add(p);
-            App.Settings.Save();
-            RefreshShelf();
-        }
-
-        private void ShelfPill_Click(object sender, MouseButtonEventArgs e)
-        {
-            ShelfPopup.IsOpen = !ShelfPopup.IsOpen;
-        }
-
-        private void ShelfPaste_Click(object sender, RoutedEventArgs e)
-        {
-            try
-            {
-                if (Clipboard.ContainsFileDropList())
-                    AddToShelf(Clipboard.GetFileDropList().Cast<string>());
-            }
-            catch (Exception ex) { App.Log("Einfügen: " + ex.Message); }
-        }
-
-        private void ShelfCopy_Click(object sender, RoutedEventArgs e)
-        {
-            var existing = App.Settings.ShelfFiles.Where(p => File.Exists(p) || Directory.Exists(p)).ToArray();
-            if (existing.Length == 0) return;
-            try
-            {
-                var list = new StringCollection();
-                list.AddRange(existing);
-                Clipboard.SetFileDropList(list);
-            }
-            catch (Exception ex) { App.Log("Kopieren: " + ex.Message); }
-        }
-
-        private void ShelfClear_Click(object sender, RoutedEventArgs e)
-        {
-            App.Settings.ShelfFiles.Clear();
-            App.Settings.Save();
-            RefreshShelf();
-        }
-
-        private void RefreshShelf()
-        {
-            // Dateien, die es nicht mehr gibt, fliegen raus
-            App.Settings.ShelfFiles.RemoveAll(p => !File.Exists(p) && !Directory.Exists(p));
-            int n = App.Settings.ShelfFiles.Count;
-            ShelfCount.Text = n == 0 ? "leer" : n == 1 ? "1 Datei" : $"{n} Dateien";
-            ShelfEmpty.Visibility = n == 0 ? Visibility.Visible : Visibility.Collapsed;
-
-            ShelfList.Items.Clear();
-            foreach (var path in App.Settings.ShelfFiles)
-                ShelfList.Items.Add(CreateShelfRow(path));
-        }
-
-        private UIElement CreateShelfRow(string path)
-        {
-            var row = new Grid { Margin = new Thickness(0, 2, 0, 2), Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = path };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            var icon = new Image { Source = Native.GetShellIcon(path, 32), Width = 20, Height = 20, Margin = new Thickness(2, 4, 10, 4) };
-            var name = new TextBlock
-            {
-                Text = System.IO.Path.GetFileName(path),
-                Foreground = new SolidColorBrush(Color.FromRgb(0xEE, 0xF2, 0xF8)),
-                FontSize = 13.5,
-                VerticalAlignment = VerticalAlignment.Center,
-                TextTrimming = TextTrimming.CharacterEllipsis
-            };
-            var remove = new Button
-            {
-                Style = (Style)FindResource("IconButton"),
-                Width = 26,
-                Height = 26,
-                ToolTip = "Aus der Ablage nehmen",
-                Content = new TextBlock { Text = "✕", FontSize = 11, Foreground = new SolidColorBrush(Color.FromRgb(0x99, 0xA3, 0xB5)) }
-            };
-            remove.Click += (_, _) =>
-            {
-                App.Settings.ShelfFiles.RemoveAll(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
-                App.Settings.Save();
-                RefreshShelf();
-            };
-
-            Grid.SetColumn(icon, 0);
-            Grid.SetColumn(name, 1);
-            Grid.SetColumn(remove, 2);
-            row.Children.Add(icon);
-            row.Children.Add(name);
-            row.Children.Add(remove);
-
-            // Rausziehen: Datei aus der Ablage in einen Ordner oder ein Programm ziehen
-            Point? start = null;
-            row.PreviewMouseLeftButtonDown += (_, e) => start = e.GetPosition(row);
-            row.PreviewMouseLeftButtonUp += (_, _) => start = null;
-            row.MouseMove += (_, e) =>
-            {
-                if (start == null || e.LeftButton != MouseButtonState.Pressed) return;
-                var delta = e.GetPosition(row) - start.Value;
-                if (Math.Abs(delta.X) < 6 && Math.Abs(delta.Y) < 6) return;
-                start = null;
-                var data = new DataObject(DataFormats.FileDrop, new[] { path });
-                DragDrop.DoDragDrop(row, data, DragDropEffects.Copy); // nur kopieren, das Original bleibt immer, wo es ist
-            };
-            // Doppelklick öffnet die Datei
-            row.MouseLeftButtonDown += (_, e) =>
-            {
-                if (e.ClickCount == 2)
-                {
-                    try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true }); }
-                    catch { }
-                }
-            };
-            return row;
-        }
     }
 }

@@ -4,12 +4,12 @@ Eine eigene, schwebende Taskleiste aus Glas für Windows 11. Selbst gebaut, der 
 
 ## Was sie kann
 
-- **Schwebende Glasleiste** unten in der Mitte, mit unscharfem Hintergrund und glänzendem Rand
+- **Schwebende Glasleiste** unten in der Mitte, fast schwarz, mit runden Ecken und glänzendem Rand
 - **Leuchtender Rand**, der der Maus rundherum folgt (oben, unten, links, rechts)
 - **Deine angehefteten Programme** aus der normalen Windows-Taskleiste, mit Vergrößern beim Drüberfahren und Hüpfen beim Öffnen. Ein Punkt zeigt, welche Programme laufen.
-- **Start-Knopf**, der das normale Windows-Startmenü öffnet
+- **Alle anderen offenen Apps** stehen dahinter, wie in der Windows-Taskleiste. Wird der Platz knapp, wird zuerst die Musikleiste schmaler, danach werden die Symbole kleiner.
+- **Start-Knopf**, der das normale Windows-Startmenü öffnet und mit dem zweiten Klick wieder schließt
 - **Musik-Steuerung** für alles, was gerade spielt (Spotify, YouTube im Browser usw.), leuchtet beim Abspielen
-- **Ablagefach**: Dateien draufziehen, später wieder rausziehen, alle kopieren oder leeren
 - **Uhr und Datum**
 - Versteckt sich automatisch bei Vollbild (Spiele, Filme)
 
@@ -55,19 +55,19 @@ Damit der Austausch klappt, leg die `Glasleiste.exe` am besten in einen eigenen 
 
 - **Klick auf eine App:** Ist sie schon offen, kommt ihr Fenster nach vorne (oder wird verkleinert, wenn es schon vorne ist). Sonst wird sie gestartet.
 - **Drüberfahren:** Nach einem kurzen Moment erscheint eine Vorschau der offenen Fenster. Klick auf eine Vorschau holt das Fenster, das ✕ schließt es.
-- **Rechtsklick auf eine App:** Neues Fenster, Liste der offenen Fenster, Fenster schließen, verschieben, entfernen.
-- **Sortieren:** Symbol gedrückt halten und nach links oder rechts ziehen. Der Start-Knopf bleibt immer links.
-- **Uhr anklicken:** Kalender.
-- **Ausblenden:** Die Leiste versteckt sich und ploppt auf, wenn du mit der Maus an den unteren Bildschirmrand gehst (nicht in Vollbild-Spielen). Abschaltbar in den Einstellungen.
+- **Rechtsklick auf eine App:** Neues Fenster, Liste der offenen Fenster, Fenster schließen, verschieben, entfernen. Bei Apps, die nur offen sind: „An die Leiste anheften“.
+- **Sortieren:** Angeheftetes Symbol gedrückt halten und nach links oder rechts ziehen. Der Start-Knopf bleibt immer links, Apps, die nur offen sind, stehen immer hinten.
+- **Uhr anklicken:** Kalender. Ein zweiter Klick schließt ihn wieder, genauso bei Lautstärke und Einstellungen.
+- **Ausblenden:** Auf dem Desktop bleibt die Leiste stehen. In Apps versteckt sie sich und ploppt auf, wenn du mit der Maus an den unteren Bildschirmrand gehst (nicht in Vollbild-Spielen). Abschaltbar in den Einstellungen.
 
 - **Rechtsklick auf die Leiste**: Programme neu laden, Vergrößern an/aus, Beenden
 - **Symbol unten rechts im Infobereich** (neben WLAN und Lautstärke, eventuell hinter dem Pfeil ^): Windows-Taskleiste ausblenden an/aus, Mit Windows starten, Beenden
 - Die Glasleiste ersetzt die Windows-Taskleiste komplett, die alte kommt auch am unteren Rand nicht mehr hoch.
 - **Umschalten:** Der winzige Punkt rechts an der Glasleiste wechselt zur normalen Windows-Leiste. Dort sitzt dann unten links ein winziger Punkt, der zurück zur Glasleiste wechselt. Ein Linksklick auf das Symbol im Infobereich schaltet auch um.
-- **Einstellungen:** Die drei winzigen Punkte links an der Glasleiste. Dort: Leuchtstärke, Leuchtfarbe, Glas-Helligkeit, Vergrößern, unscharfes Glas an/aus, Autostart, Updates.
+- **Einstellungen:** Die drei winzigen Punkte links an der Glasleiste. Dort: Leuchtstärke, Leuchtfarbe, Glas-Helligkeit, Vergrößern, unscharfes Glas an/aus (am Anfang aus, weil Windows die Unschärfe eckig zeichnet), Autostart, Updates.
 - Falls die Windows-Leiste nach einem Absturz versteckt bleibt: Glasleiste starten und über den Punkt umschalten, oder im Task-Manager „Windows-Explorer“ neu starten.
 - Beim ersten Start übernimmt die Leiste die angehefteten Programme aus deiner normalen Taskleiste, in derselben Reihenfolge, auch Store-Apps. Später nochmal: Rechtsklick → „Aus Windows-Taskleiste übernehmen“.
-- **Programm hinzufügen:** Rechtsklick auf die Leiste → „Programm hinzufügen …“. Dort sind alle Apps, auch Store-Apps wie WhatsApp, Xbox oder Microsoft Store. Oder zieh eine Verknüpfung bzw. .exe direkt auf die Symbole.
+- **Programm hinzufügen:** Rechtsklick auf die Leiste → „Programm hinzufügen …“. Dort sind alle Apps, auch Store-Apps wie WhatsApp, Xbox oder Microsoft Store. Oder zieh eine Verknüpfung bzw. .exe direkt auf die Symbole. Oder öffne die App, Rechtsklick auf ihr Symbol → „An die Leiste anheften“.
 - **Reihenfolge und Entfernen:** Rechtsklick auf ein Symbol → „Nach links“, „Nach rechts“ oder „Aus der Leiste entfernen“.
 - Die Symbole bleiben die echten Symbole der Apps, sie liegen nur auf Glas-Kacheln.
 
@@ -83,4 +83,4 @@ Einstellungen und ein Fehlerprotokoll liegen unter `%AppData%\Glasleiste` (in di
 
 ## Vorschau
 
-Im Ordner `preview` liegt eine Vorschau zum Ausprobieren im Browser.
+Im Ordner `preview` liegt eine Vorschau zum Ausprobieren im Browser. Sie zeigt den ersten Entwurf, die App sieht inzwischen etwas anders aus.

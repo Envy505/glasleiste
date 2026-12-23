@@ -151,6 +151,29 @@ namespace Glasleiste
             keybd_event(VK_LWIN, 0, KEYUP, UIntPtr.Zero);
         }
 
+        // ---------- Ist das Startmenü gerade offen? ----------
+        [ComImport, Guid("2246EA2D-CAEA-4444-A3C4-6DE827E44313"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IAppVisibility
+        {
+            [PreserveSig] int GetAppVisibilityOnMonitor(IntPtr monitor, out int mode);
+            [PreserveSig] int IsLauncherVisible([MarshalAs(UnmanagedType.Bool)] out bool visible);
+        }
+
+        [ComImport, Guid("7E5FE3D9-985F-4908-91F9-EE19F9FD1514")]
+        private class AppVisibility { }
+
+        private static IAppVisibility? _appVisibility;
+
+        public static bool IsStartMenuOpen()
+        {
+            try
+            {
+                _appVisibility ??= (IAppVisibility)new AppVisibility();
+                return _appVisibility.IsLauncherVisible(out bool visible) == 0 && visible;
+            }
+            catch { return false; }
+        }
+
         // ---------- Windows-Taskleiste automatisch ausblenden ----------
         [StructLayout(LayoutKind.Sequential)]
         private struct APPBARDATA
@@ -215,6 +238,32 @@ namespace Glasleiste
                 lParam = new IntPtr(on ? ABS_AUTOHIDE : ABS_ALWAYSONTOP)
             };
             SHAppBarMessage(ABM_SETSTATE, ref d);
+        }
+
+        // ---------- Name einer App, wie er im Startmenü steht ----------
+        [ComImport, Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IShellItem
+        {
+            void Unused1(); // BindToHandler
+            void Unused2(); // GetParent
+            [PreserveSig] int GetDisplayName(int form, out IntPtr name);
+        }
+
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode, EntryPoint = "SHCreateItemFromParsingName")]
+        private static extern int CreateShellItem(string path, IntPtr pbc, ref Guid riid, [MarshalAs(UnmanagedType.Interface)] out IShellItem? item);
+
+        public static string? GetShellName(string path)
+        {
+            try
+            {
+                var iid = typeof(IShellItem).GUID;
+                if (CreateShellItem(path, IntPtr.Zero, ref iid, out var item) != 0 || item == null) return null;
+                if (item.GetDisplayName(0 /* SIGDN_NORMALDISPLAY */, out IntPtr text) != 0 || text == IntPtr.Zero) return null;
+                string? name = Marshal.PtrToStringUni(text);
+                Marshal.FreeCoTaskMem(text);
+                return string.IsNullOrWhiteSpace(name) ? null : name;
+            }
+            catch { return null; }
         }
 
         // ---------- Große Symbole für Dateien und Verknüpfungen ----------

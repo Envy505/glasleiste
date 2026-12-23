@@ -23,6 +23,8 @@ namespace Glasleiste
         public string Name => Item.Name;
         public string? TargetExe { get; init; }
         public BitmapSource? Icon { get; init; }
+        /// <summary>Lässt sich die App neu starten? (Bei Java-Programmen z. B. kennen wir nur das Fenster.)</summary>
+        public bool CanStart => Item.Path.Length > 0;
         public bool IsStoreApp => Item.Path.StartsWith("shell:", StringComparison.OrdinalIgnoreCase);
 
         public bool IsRunning()
@@ -76,6 +78,41 @@ namespace Glasleiste
             if (item.Path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)) target = ResolveShortcut(item.Path);
             else if (item.Path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) target = item.Path;
             return new PinnedApp { Item = item, TargetExe = target, Icon = Native.GetShellIcon(item.Path, 64) };
+        }
+
+        /// <summary>Programme, in denen andere Apps laufen: hier zählen Symbol und Titel vom Fenster.</summary>
+        public static bool IsHostProgram(string? exe) =>
+            System.IO.Path.GetFileName(exe ?? "").ToLowerInvariant() is "javaw.exe" or "java.exe" or "pythonw.exe" or "python.exe";
+
+        /// <summary>Eintrag für eine geöffnete App, die nicht angeheftet ist.</summary>
+        public static PinnedApp FromWindow(AppWindow w)
+        {
+            if (w.Aumid.Contains('!'))
+            {
+                string path = "shell:AppsFolder\\" + w.Aumid;
+                var store = ToApp(new PinnedItem { Name = Native.GetShellName(path) ?? w.Title, Path = path });
+                return store.Icon != null ? store : new PinnedApp { Item = store.Item, Icon = WindowTracker.WindowIcon(w.Hwnd) };
+            }
+            string exe = StableExe(w.MainExe);
+            if (exe.Length == 0 || IsHostProgram(exe))
+                return new PinnedApp { Item = new PinnedItem { Name = w.Title }, Icon = WindowTracker.WindowIcon(w.Hwnd) ?? (exe.Length > 0 ? Native.GetShellIcon(exe, 64) : null) };
+            string name = System.IO.Path.GetFileNameWithoutExtension(exe);
+            try { if (FileVersionInfo.GetVersionInfo(exe).FileDescription is { } d && !string.IsNullOrWhiteSpace(d)) name = d.Trim(); }
+            catch { }
+            var icon = Native.GetShellIcon(exe, 64) ?? WindowTracker.WindowIcon(w.Hwnd);
+            return new PinnedApp { Item = new PinnedItem { Name = name, Path = exe }, TargetExe = exe, Icon = icon };
+        }
+
+        /// <summary>
+        /// Discord, Slack usw. liegen in einem Ordner mit Versionsnummer, der sich mit jedem Update ändert.
+        /// Eine Ebene höher liegt ein fester Starter mit demselben Namen: den nehmen, damit Angeheftetes weiter geht.
+        /// </summary>
+        private static string StableExe(string exe)
+        {
+            string? dir = System.IO.Path.GetDirectoryName(exe);
+            if (dir == null || !System.IO.Path.GetFileName(dir).StartsWith("app-", StringComparison.OrdinalIgnoreCase)) return exe;
+            string starter = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(dir) ?? dir, System.IO.Path.GetFileName(exe));
+            return File.Exists(starter) ? starter : exe;
         }
 
         /// <summary>
@@ -217,6 +254,9 @@ namespace Glasleiste
         private interface IShellLinkW
         {
             void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder file, int cch, IntPtr pfd, uint flags);
+            // Ungenutzt (GetIDList bis SetWorkingDirectory), aber die Reihenfolge muss stimmen
+            void Unused1(); void Unused2(); void Unused3(); void Unused4(); void Unused5(); void Unused6();
+            void GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder args, int cch);
         }
 
         [ComImport, Guid("0000010b-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -227,6 +267,22 @@ namespace Glasleiste
             void Load([MarshalAs(UnmanagedType.LPWStr)] string file, uint mode);
         }
 
+        [DllImport("msi.dll", CharSet = CharSet.Unicode)] private static extern uint MsiGetShortcutTarget(string lnk, StringBuilder product, StringBuilder feature, StringBuilder component);
+        [DllImport("msi.dll", CharSet = CharSet.Unicode)] private static extern int MsiGetComponentPath(string product, string component, StringBuilder path, ref int len);
+
+        /// <summary>Verknüpfungen vom Windows Installer zeigen nur auf eine Symboldatei: das echte Programm dort erfragen.</summary>
+        private static string? InstallerTarget(string lnk)
+        {
+            var product = new StringBuilder(39); var feature = new StringBuilder(39); var component = new StringBuilder(39);
+            if (MsiGetShortcutTarget(lnk, product, feature, component) != 0) return null;
+            var path = new StringBuilder(1024);
+            int len = path.Capacity;
+            return MsiGetComponentPath(product.ToString(), component.ToString(), path, ref len) == 3 /* INSTALLSTATE_LOCAL */ ? path.ToString() : null;
+        }
+
+        private static readonly System.Text.RegularExpressions.Regex SquirrelPattern =
+            new(@"--processStart[ =]+""?([^""\\/:]+?\.exe)", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
         private static string? ResolveShortcut(string lnk)
         {
             try
@@ -235,8 +291,17 @@ namespace Glasleiste
                 ((IPersistFile)link).Load(lnk, 0);
                 var sb = new StringBuilder(1024);
                 ((IShellLinkW)link).GetPath(sb, sb.Capacity, IntPtr.Zero, 0);
-                Marshal.FinalReleaseComObject(link);
                 string path = sb.ToString();
+                // Discord & Co.: Die Verknüpfung startet „Update.exe --processStart Discord.exe“, gemeint ist Discord.exe
+                if (System.IO.Path.GetFileName(path).Equals("Update.exe", StringComparison.OrdinalIgnoreCase))
+                {
+                    var args = new StringBuilder(1024);
+                    ((IShellLinkW)link).GetArguments(args, args.Capacity);
+                    var app = SquirrelPattern.Match(args.ToString());
+                    if (app.Success) path = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(path) ?? "", app.Groups[1].Value);
+                }
+                Marshal.FinalReleaseComObject(link);
+                if (!path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) path = InstallerTarget(lnk) ?? path;
                 return string.IsNullOrWhiteSpace(path) ? null : path;
             }
             catch { return null; }

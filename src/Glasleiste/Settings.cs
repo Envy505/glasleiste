@@ -18,12 +18,11 @@ namespace Glasleiste
         public string GlassStyle { get; set; } = "fluessig"; // "fluessig" oder "matt"
         public bool AutoHide { get; set; } = true;
         /// <summary>Unscharfes Glas hinter der Leiste (aus = dunkle, perfekt runde Leiste ohne Unschärfe).</summary>
-        public bool Blur { get; set; } = true;
+        public bool Blur { get; set; } = false; // Windows zeichnet die Unschärfe eckig, die Ecken schauen dann hervor
         /// <summary>Testmodus: neue Ideen ausprobieren. Aus = Original.</summary>
         public bool TestMode { get; set; } = false;
         public double MagnifyStrength { get; set; } = 0.6; // 0.1 .. 1.0
-        public string Accent { get; set; } = "#7CF0B4";
-        public List<string> ShelfFiles { get; set; } = new();
+        public string Accent { get; set; } = "#5940E7";
         /// <summary>Programme in der Leiste, in dieser Reihenfolge. Leer = noch nie eingerichtet.</summary>
         public List<PinnedItem>? PinnedItems { get; set; }
 

@@ -30,7 +30,7 @@ namespace Glasleiste
         public static uint BlurTint => Matt ? 0xA61C1712u : 0x59140F0Au;
 
         /// <summary>
-        /// Hintergrund für Kalender, Vorschau, Einstellungen, Ablage: dunkles Glas mit weichen Ecken.
+        /// Hintergrund für Kalender, Vorschau, Einstellungen: dunkles Glas mit weichen Ecken.
         /// Die Helligkeit folgt der Einstellung „Glas-Helligkeit“, der Glanz dem Glas-Stil.
         /// </summary>
         public static Brush PanelBackground()
@@ -69,7 +69,7 @@ namespace Glasleiste
         }
 
         /// <summary>
-        /// Öffnen-Animation für Kalender, Einstellungen und Ablage: sanft nach oben gleiten,
+        /// Öffnen-Animation für Kalender und Einstellungen: sanft nach oben gleiten,
         /// leicht wachsen und einblenden. Kein grauer Kasten, weiche Ecken.
         /// </summary>
         public static void Rise(Border card, Point origin)

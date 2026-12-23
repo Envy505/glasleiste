@@ -82,7 +82,7 @@ namespace Glasleiste
             int GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
         }
 
-        [ComImport, Guid("87CE5498-68D6-44E5-9215-6F0B3BB3C4F0"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        [ComImport, Guid("87CE5498-68D6-44E5-9215-6DA47EF883D8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
         public interface ISimpleAudioVolume
         {
             int SetMasterVolume(float level, ref Guid ctx);
@@ -178,13 +178,15 @@ namespace Glasleiste
                         }
                         catch { continue; }
                     }
+                    // Nur Apps aufnehmen, deren Lautstärke sich wirklich regeln lässt (nie eine App ohne Regler)
+                    if (session is not ISimpleAudioVolume volume) continue;
                     if (!byKey.TryGetValue(key, out var app))
                     {
                         app = new AppAudio { Name = name, ExePath = exe };
                         byKey[key] = app;
                         order.Add(app);
                     }
-                    app.Parts.Add((ISimpleAudioVolume)session);
+                    app.Parts.Add(volume);
                 }
             }
             catch (Exception ex) { App.Log("Mixer: " + ex.Message); }
