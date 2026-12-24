@@ -72,5 +72,7 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <!-- In Menüs benutzen Trennlinien einen eigenen Stil: Ohne diese Zeile sind sie dort fast weiß -->
+        <Style x:Key="{x:Static MenuItem.SeparatorStyleKey}" TargetType="Separator" BasedOn="{StaticResource {x:Type Separator}}"/>
     </Application.Resources>
 </Application>
