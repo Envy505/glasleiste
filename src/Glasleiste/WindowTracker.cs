@@ -115,7 +115,7 @@ namespace Glasleiste
 
         public static string ExePathOf(uint pid) => ProcessInfo(pid).exe;
 
-        private static (string exe, string aumid) ProcessInfo(uint pid)
+        internal static (string exe, string aumid) ProcessInfo(uint pid)
         {
             IntPtr hp = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, false, pid);
             if (hp == IntPtr.Zero) return ("", "");
@@ -147,11 +147,12 @@ namespace Glasleiste
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, EntryPoint = "Process32FirstW")] private static extern bool Process32First(IntPtr snap, ref PROCESSENTRY32 e);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, EntryPoint = "Process32NextW")] private static extern bool Process32Next(IntPtr snap, ref PROCESSENTRY32 e);
 
-        private static readonly Dictionary<(uint pid, string exe), string> MainExeCache = new();
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<(uint pid, string exe), string> MainExeCache = new(); // auch „Task beenden“ sucht hier, im Hintergrund
         private static readonly System.Text.RegularExpressions.Regex HelperPattern =
             new(@"helper|electron|\\cef|renderer|Ux\.exe$", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
 
-        private static Dictionary<uint, uint> ParentProcesses()
+        /// <summary>Alle laufenden Prozesse und wer sie gestartet hat.</summary>
+        internal static Dictionary<uint, uint> ParentProcesses()
         {
             var map = new Dictionary<uint, uint>();
             IntPtr snap = CreateToolhelp32Snapshot(2 /* TH32CS_SNAPPROCESS */, 0);
@@ -300,6 +301,22 @@ namespace Glasleiste
         public static void Minimize(IntPtr h) => ShowWindow(h, 6 /* SW_MINIMIZE */);
         public static bool IsMinimized(IntPtr h) => IsIconic(h);
         public static void Close(IntPtr h) => PostMessage(h, 0x0010 /* WM_CLOSE */, IntPtr.Zero, IntPtr.Zero);
+
+        /// <summary>Sichtbare Hinweis- und Fragefenster von Windows („Änderungen speichern?“), die diesen Prozessen gehören.</summary>
+        internal static List<IntPtr> DialogsOf(HashSet<uint> pids)
+        {
+            var list = new List<IntPtr>();
+            EnumWindows((h, _) =>
+            {
+                GetWindowThreadProcessId(h, out uint pid);
+                if (!pids.Contains(pid) || !IsWindowVisible(h)) return true;
+                var cls = new StringBuilder(16);
+                GetClassName(h, cls, cls.Capacity);
+                if (cls.ToString() == "#32770") list.Add(h);
+                return true;
+            }, IntPtr.Zero);
+            return list;
+        }
 
         // ---------- Welches Fenster war zuletzt vorne? ----------
         private delegate void WinEventProc(IntPtr hook, uint ev, IntPtr hwnd, int idObj, int idChild, uint thread, uint time);

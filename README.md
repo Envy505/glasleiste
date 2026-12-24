@@ -46,6 +46,7 @@ Damit der Austausch klappt, leg die `Glasleiste.exe` am besten in einen eigenen 
 
 - Sie stellt die Windows-Taskleiste auf „automatisch ausblenden“ und beim Beenden wieder zurück.
 - Sie liest deine angehefteten Programme und startet sie, wenn du draufklickst.
+- Sie beendet Programme nur, wenn du bei ihnen „Task beenden“ anklickst.
 - Sie speichert ihre Einstellungen in `%AppData%\Glasleiste`.
 - Nur wenn du „Mit Windows starten“ anhakst, trägt sie sich in den Autostart ein (abhaken entfernt es wieder).
 - Ins Internet geht sie nur zu github.com, um nach Updates zu schauen.
@@ -55,7 +56,8 @@ Damit der Austausch klappt, leg die `Glasleiste.exe` am besten in einen eigenen 
 
 - **Klick auf eine App:** Ist sie schon offen, kommt ihr Fenster nach vorne (oder wird verkleinert, wenn es schon vorne ist). Sonst wird sie gestartet.
 - **Drüberfahren:** Nach einem kurzen Moment erscheint eine Vorschau der offenen Fenster. Klick auf eine Vorschau holt das Fenster, das ✕ schließt es.
-- **Rechtsklick auf eine App:** Neues Fenster, Liste der offenen Fenster, Fenster schließen, verschieben, entfernen. Bei Apps, die nur offen sind: „An die Leiste anheften“.
+- **Rechtsklick auf eine App:** Neues Fenster, Liste der offenen Fenster, Fenster schließen, Task beenden, verschieben, entfernen. Bei Apps, die nur offen sind: „An die Leiste anheften“.
+- **Task beenden:** Beendet die App komplett, auch wenn sie nach dem Schließen unsichtbar weiterläuft (Discord, Steam usw.). Erst wird sie normal geschlossen und kann noch speichern, nach etwa 3 Sekunden wird beendet, was von ihr noch läuft. Fragt sie, ob gespeichert werden soll, wartet die Leiste auf deine Antwort, ein zweites „Task beenden“ wartet nicht mehr. Andere Programme, die sie gestartet hat (Spiele, Browser), laufen weiter.
 - **Sortieren:** Angeheftetes Symbol gedrückt halten und nach links oder rechts ziehen. Der Start-Knopf bleibt immer links, Apps, die nur offen sind, stehen immer hinten.
 - **Uhr anklicken:** Kalender. Ein zweiter Klick schließt ihn wieder, genauso bei Lautstärke und Einstellungen.
 - **Ausblenden:** Auf dem Desktop bleibt die Leiste stehen. In Apps versteckt sie sich und ploppt auf, wenn du mit der Maus an den unteren Bildschirmrand gehst (nicht in Vollbild-Spielen). Abschaltbar in den Einstellungen.

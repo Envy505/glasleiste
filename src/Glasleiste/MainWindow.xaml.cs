@@ -753,6 +753,17 @@ namespace Glasleiste
                 closeAll.Click += (_, _) => { foreach (var w in wins) WindowTracker.Close(w.Hwnd); };
                 menu.Items.Add(closeAll);
             }
+            if (TaskEnder.CanEnd(tile.App, wins))
+            {
+                // Viele Apps (Discord, Steam …) laufen nach dem Schließen unsichtbar weiter: dann ist das hier der einzige Weg
+                var end = new MenuItem
+                {
+                    Header = wins.Count > 0 ? "Task beenden" : "Task beenden (läuft im Hintergrund)",
+                    ToolTip = "Beendet die App komplett, auch im Hintergrund. Nicht Gespeichertes kann verloren gehen."
+                };
+                end.Click += (_, _) => EndTask(tile);
+                menu.Items.Add(end);
+            }
             if (tile.RunningKey == null)
             {
                 menu.Items.Add(new Separator());
@@ -768,6 +779,37 @@ namespace Glasleiste
                 menu.Items.Add(pin);
             }
             menu.IsOpen = true;
+        }
+
+        /// <summary>Beendet eine App komplett. Solange das dauert, ist ihr Symbol blass und nicht anklickbar.</summary>
+        private async void EndTask(Tile tile)
+        {
+            var app = tile.App!;
+            var wins = WindowsOf(tile, WindowTracker.Snapshot()); // neu nachsehen, das Menü kann lange offen gewesen sein
+            void Busy(bool on)
+            {
+                tile.Root.IsHitTestVisible = !on;
+                tile.Root.BeginAnimation(OpacityProperty, new DoubleAnimation(on ? 0.35 : 1, TimeSpan.FromMilliseconds(180)));
+            }
+
+            ClosePreview();
+            Busy(true);
+            var result = TaskEnder.Result.Cancelled;
+            // Fragt die App erst noch etwas, wird das Symbol wieder frei: Ein zweites „Task beenden“ wartet dann nicht mehr
+            Action onQuestion = () => Dispatcher.BeginInvoke(new Action(() => Busy(false)));
+            try { result = await System.Threading.Tasks.Task.Run(() => TaskEnder.End(app, wins, onQuestion)); }
+            catch (Exception ex) { App.Log("Task beenden: " + ex.Message); }
+            Busy(false);
+            UpdateRunningDots();
+            if (result != TaskEnder.Result.NoRights) return;
+
+            var answer = MessageBox.Show(
+                $"„{app.Name}“ läuft mit besonderen Rechten, zum Beispiel als Administrator. Deshalb darf die Glasleiste es nicht beenden.\n\n" +
+                "Soll sich der Task-Manager öffnen? Dort klappt es meistens.",
+                "Task beenden", MessageBoxButton.YesNo, MessageBoxImage.Information);
+            if (answer != MessageBoxResult.Yes) return;
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("taskmgr.exe") { UseShellExecute = true }); }
+            catch (Exception ex) { App.Log("Task-Manager öffnen: " + ex.Message); }
         }
 
         private void MoveItem(int from, int to)
