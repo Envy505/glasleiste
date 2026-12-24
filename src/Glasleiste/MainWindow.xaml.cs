@@ -1418,6 +1418,7 @@ namespace Glasleiste
 
         /// <summary>Füllt diese App den Monitor ganz aus? Dort stört die Leiste nicht, auf den anderen Monitoren geht sie weiter.</summary>
         private bool IsFullscreen(Native.RECT monitor) => _fullscreen is { } area && area.Contains(monitor);
+        public bool AnyFullscreen => _fullscreen is { } area && IsFullscreen(Native.MonitorAt(area.Center));
 
         private void CheckFullscreen()
         {

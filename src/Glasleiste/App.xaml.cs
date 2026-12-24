@@ -20,6 +20,7 @@ namespace Glasleiste
         private readonly System.Windows.Threading.DispatcherTimer _guard = new() { Interval = TimeSpan.FromSeconds(1) };
         private bool _ownsMutex;
         private bool _updating;
+        private DateTime _retryAfter; // vorher nicht von selbst nach Updates suchen
         private readonly System.Windows.Threading.DispatcherTimer _updateTimer = new() { Interval = TimeSpan.FromSeconds(30) };
 
         public static void Log(string msg)
@@ -73,11 +74,12 @@ namespace Glasleiste
             };
             _guard.Start();
 
-            // Erste Update-Suche 30 Sekunden nach dem Start, danach alle 6 Stunden
+            // Erste Update-Suche 30 Sekunden nach dem Start, danach alle 30 Minuten.
+            // Nicht während eines Spiels oder Films im Vollbild, weil die Leiste nach einem Update neu startet
             _updateTimer.Tick += async (_, _) =>
             {
-                _updateTimer.Interval = TimeSpan.FromHours(6);
-                if (Settings.AutoUpdate) await CheckForUpdate(false);
+                _updateTimer.Interval = TimeSpan.FromMinutes(30);
+                if (Settings.AutoUpdate && DateTime.Now >= _retryAfter && !_main.AnyFullscreen) await CheckForUpdate(false);
             };
             _updateTimer.Start();
         }
@@ -89,6 +91,8 @@ namespace Glasleiste
             try
             {
                 var result = await Updater.CheckAndDownloadAsync();
+                // Lässt es sich nicht installieren, erst in 6 Stunden wieder: sonst würde alle 30 Minuten alles neu geladen
+                if (result.UpdateFound) _retryAfter = DateTime.Now.AddHours(6);
                 if (result.UpdateFound && result.ReadyFile != null)
                 {
                     ShowBalloon("Glasleiste wird aktualisiert", $"Version {result.NewVersion} wird installiert. Die Leiste startet gleich neu.");

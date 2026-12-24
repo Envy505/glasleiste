@@ -53,6 +53,7 @@ namespace Glasleiste
             catch (Exception ex) { App.Log("Aufräumen nach Update: " + ex.Message); }
         }
 
+        /// <summary>ReadyFile ist nur gesetzt, wenn die neue Version fertig geladen und geprüft ist.</summary>
         public sealed record Result(bool UpdateFound, string Message, Version? NewVersion = null, string? ReadyFile = null);
 
         /// <summary>Sucht nach einer neuen Version und lädt sie fertig herunter.</summary>
@@ -103,7 +104,7 @@ namespace Glasleiste
                 if (actual != expected)
                 {
                     File.Delete(target);
-                    return new Result(false, "Prüfsumme passt nicht, Update gelöscht.");
+                    return new Result(true, "Prüfsumme passt nicht, Update gelöscht.");
                 }
 
                 return new Result(true, $"Version {latest} ist bereit.", latest, target);

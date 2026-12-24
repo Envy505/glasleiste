@@ -37,7 +37,7 @@ In den Einstellungen gibt es den Schalter „Testmodus“. Dort landen neue Idee
 
 ## Updates
 
-Die Glasleiste aktualisiert sich selbst. Kurz nach dem Start und dann alle 6 Stunden schaut sie hier bei GitHub nach einer neuen Version. Gibt es eine, wird sie heruntergeladen, mit der Prüfsumme kontrolliert und die Leiste startet kurz neu. Deine Einstellungen bleiben.
+Die Glasleiste aktualisiert sich selbst. Kurz nach dem Start und dann alle 30 Minuten schaut sie hier bei GitHub nach einer neuen Version (nicht, während ein Spiel oder Film im Vollbild läuft). Gibt es eine, wird sie heruntergeladen, mit der Prüfsumme kontrolliert und die Leiste startet kurz neu. Deine Einstellungen bleiben.
 
 Abschalten oder sofort suchen: über das Symbol im Infobereich („Automatisch aktualisieren“, „Jetzt nach Updates suchen“).
 
