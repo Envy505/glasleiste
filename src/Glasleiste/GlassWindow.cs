@@ -66,6 +66,9 @@ namespace Glasleiste
             bool sizeChanged = w != _w || h != _h || radius != _r;
             _x = x; _y = y; _w = w; _h = h; _r = radius;
             Native.SetWindowPos(_hwnd, IntPtr.Zero, x, y, w, h, Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
+            // Kommt das Fenster auf einen Monitor mit anderer Skalierung, ändert sich dabei seine Größe: dann nochmal
+            if (Native.GetWindowRect(_hwnd, out var now) && (now.Right - now.Left != w || now.Bottom - now.Top != h))
+                Native.SetWindowPos(_hwnd, IntPtr.Zero, x, y, w, h, Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
             if (sizeChanged)
             {
                 IntPtr rgn = Native.CreateRoundRectRgn(0, 0, w + 1, h + 1, radius * 2, radius * 2);

@@ -102,7 +102,7 @@ namespace Glasleiste
         // ---------- Fenster verschieben (in echten Bildschirm-Pixeln) ----------
         [DllImport("user32.dll")]
         public static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
-        public const uint SWP_NOZORDER = 0x0004, SWP_NOACTIVATE = 0x0010;
+        public const uint SWP_NOSIZE = 0x0001, SWP_NOZORDER = 0x0004, SWP_NOACTIVATE = 0x0010;
 
         // ---------- Maus ----------
         [StructLayout(LayoutKind.Sequential)]
@@ -111,9 +111,33 @@ namespace Glasleiste
         [DllImport("user32.dll")]
         public static extern bool GetCursorPos(out POINT pt);
 
-        // ---------- Vollbild erkennen ----------
+        // ---------- Monitore ----------
         [StructLayout(LayoutKind.Sequential)]
-        public struct RECT { public int Left, Top, Right, Bottom; }
+        public struct RECT
+        {
+            public int Left, Top, Right, Bottom;
+            public POINT Center => new() { X = (Left + Right) / 2, Y = (Top + Bottom) / 2 };
+            public bool Contains(RECT r) => Left <= r.Left && Top <= r.Top && Right >= r.Right && Bottom >= r.Bottom;
+            public bool Contains(POINT p) => p.X >= Left && p.X < Right && p.Y >= Top && p.Y < Bottom;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MONITORINFO { public int cbSize; public RECT rcMonitor, rcWork; public uint dwFlags; }
+        [DllImport("user32.dll")] private static extern IntPtr MonitorFromPoint(POINT pt, uint flags);
+        [DllImport("user32.dll")] private static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
+
+        /// <summary>Der Monitor an dieser Stelle (oder der nächste daneben), in echten Bildschirm-Pixeln.</summary>
+        public static RECT MonitorAt(POINT pt)
+        {
+            var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+            GetMonitorInfo(MonitorFromPoint(pt, 2 /* MONITOR_DEFAULTTONEAREST */), ref info);
+            return info.rcMonitor;
+        }
+
+        /// <summary>Der Hauptmonitor. Bei ihm ist links oben immer 0, 0.</summary>
+        public static RECT MainMonitor => MonitorAt(new POINT());
+
+        // ---------- Vollbild erkennen ----------
 
         [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr hWnd);

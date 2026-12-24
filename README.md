@@ -8,6 +8,7 @@ Eine eigene, schwebende Taskleiste aus Glas für Windows 11. Selbst gebaut, der 
 - **Leuchtender Rand**, der der Maus rundherum folgt (oben, unten, links, rechts)
 - **Deine angehefteten Programme** aus der normalen Windows-Taskleiste, mit Vergrößern beim Drüberfahren und Hüpfen beim Öffnen. Ein Punkt zeigt, welche Programme laufen.
 - **Alle anderen offenen Apps** stehen dahinter, wie in der Windows-Taskleiste. Wird der Platz knapp, wird zuerst die Musikleiste schmaler, danach werden die Symbole kleiner.
+- **Auf jedem Monitor:** Geh mit der Maus an den unteren Rand, und die Leiste ploppt dort auf
 - **Start-Knopf**, der das normale Windows-Startmenü öffnet und mit dem zweiten Klick wieder schließt
 - **Musik-Steuerung** für alles, was gerade spielt (Spotify, YouTube im Browser usw.), leuchtet beim Abspielen
 - **Uhr und Datum**
@@ -61,6 +62,7 @@ Damit der Austausch klappt, leg die `Glasleiste.exe` am besten in einen eigenen 
 - **Sortieren:** Angeheftetes Symbol gedrückt halten und nach links oder rechts ziehen. Der Start-Knopf bleibt immer links, Apps, die nur offen sind, stehen immer hinten.
 - **Uhr anklicken:** Kalender. Ein zweiter Klick schließt ihn wieder, genauso bei Lautstärke und Einstellungen.
 - **Ausblenden:** Auf dem Desktop bleibt die Leiste stehen. In Apps versteckt sie sich und ploppt auf, wenn du mit der Maus an den unteren Bildschirmrand gehst (nicht in Vollbild-Spielen). Abschaltbar in den Einstellungen.
+- **Mehrere Monitore:** Es gibt eine Leiste, sie zieht auf den Monitor um, an dessen unteren Rand du mit der Maus gehst. Ist die Maus wieder weg, geht sie zurück auf den Hauptmonitor. Dauerhaft stehen bleibt sie nur dort. Läuft auf einem Monitor ein Vollbild-Spiel oder Film, klappt es auf den anderen trotzdem. Das Startmenü öffnet Windows immer auf dem Hauptmonitor.
 
 - **Rechtsklick auf die Leiste**: Programme neu laden, Vergrößern an/aus, Beenden
 - **Symbol unten rechts im Infobereich** (neben WLAN und Lautstärke, eventuell hinter dem Pfeil ^): Windows-Taskleiste ausblenden an/aus, Mit Windows starten, Beenden

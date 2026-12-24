@@ -79,23 +79,23 @@ namespace Glasleiste
             Closed += (_, _) => { ClearThumbs(); Closing2?.Invoke(); };
         }
 
-        public void ShowFor(List<AppWindow> windows, Point anchorDip)
+        /// <param name="anchor">Mitte vom Symbol und Oberkante der Leiste, in echten Bildschirm-Pixeln</param>
+        internal void ShowFor(List<AppWindow> windows, Point anchor, Native.RECT screen)
         {
-            _anchor = anchorDip;
+            _anchor = anchor;
+            _screen = screen;
             _row.Children.Clear();
             _cards.Clear();
             foreach (var w in windows) _row.Children.Add(MakeCard(w));
 
             Left = -10000; Top = -10000;
             Show();
-            UpdateLayout();
-            Left = Math.Max(4, Math.Min(anchorDip.X - ActualWidth / 2, SystemParameters.PrimaryScreenWidth - ActualWidth - 4));
-            Top = anchorDip.Y - ActualHeight - 10;
-            UpdateLayout();
+            MoveTo(anchor.X, anchor.Y); // gleich auf den richtigen Monitor, damit seine Skalierung gilt
+            double left = Place();
             RegisterThumbs();
 
             // Aus dem Symbol herauswachsen: Fensterform, Inhalt und Live-Bilder wachsen zusammen
-            double ox = Math.Clamp((anchorDip.X - Left) / ActualWidth, 0, 1);
+            double ox = Math.Clamp((anchor.X - left) / (ActualWidth * _dpi), 0, 1);
             _card.RenderTransformOrigin = new Point(ox, 1);
             var origin = new Point(ox * ActualWidth, ActualHeight);
             _card.Opacity = 0;
@@ -106,6 +106,21 @@ namespace Glasleiste
         }
 
         private Point _anchor;
+        private Native.RECT _screen;
+
+        /// <summary>Mittig über das Symbol, aber nie über den Rand vom Monitor hinaus. Gibt die linke Kante zurück.</summary>
+        private double Place()
+        {
+            UpdateLayout();
+            _dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
+            double w = ActualWidth * _dpi;
+            double left = Math.Max(_screen.Left + 4, Math.Min(_anchor.X - w / 2, _screen.Right - w - 4));
+            MoveTo(left, _anchor.Y - (ActualHeight + 10) * _dpi);
+            return left;
+        }
+
+        private void MoveTo(double x, double y) => Native.SetWindowPos(_hwnd, IntPtr.Zero, (int)Math.Round(x), (int)Math.Round(y), 0, 0,
+            Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
 
         /// <summary>Ein Fenster wurde geschlossen: nur seine Karte entfernen, die Vorschau bleibt offen.</summary>
         private void RemoveCard(AppWindow w)
@@ -116,10 +131,7 @@ namespace Glasleiste
             _cards.RemoveAt(i);
             if (_cards.Count == 0) { Close(); return; }
             ClearThumbs();
-            UpdateLayout();
-            Left = Math.Max(4, Math.Min(_anchor.X - ActualWidth / 2, SystemParameters.PrimaryScreenWidth - ActualWidth - 4));
-            Top = _anchor.Y - ActualHeight - 10;
-            UpdateLayout();
+            Place();
             RegisterThumbs();
         }
 
@@ -167,8 +179,6 @@ namespace Glasleiste
         private void RegisterThumbs()
         {
             ClearThumbs();
-            var src = PresentationSource.FromVisual(this);
-            _dpi = src?.CompositionTarget?.TransformToDevice.M11 ?? 1;
             foreach (var (win, box) in _cards)
             {
                 if (DwmRegisterThumbnail(_hwnd, win.Hwnd, out IntPtr thumb) != 0) continue;

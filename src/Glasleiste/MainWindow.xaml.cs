@@ -28,7 +28,7 @@ namespace Glasleiste
         private readonly DispatcherTimer _glowTimer = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(200) };
         private bool _animating;
         private bool _barShown;
-        public bool HiddenForFullscreen => _hiddenForFullscreen;
+        public bool HiddenForFullscreen => IsFullscreen(Native.MainMonitor);
         private readonly DispatcherTimer _slowTimer = new() { Interval = TimeSpan.FromSeconds(1) };
         private readonly List<Storyboard> _waveAnims = new();
         private IntPtr _hwnd;
@@ -55,8 +55,11 @@ namespace Glasleiste
         private readonly DispatcherTimer _hoverTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
 
         // Ausblenden und Aufploppen am unteren Rand
+        private Native.RECT _screen = Native.MainMonitor; // hier ist die Leiste gerade, zuhause ist sie auf dem Hauptmonitor
         private bool _revealed = true;
         private bool _sliding;
+        private int _slide; // zählt mit, damit das Ende einer überholten Bewegung nichts mehr ändert
+        private int _edgeLooks; // wie oft hintereinander die Maus schon ganz unten war
         private DateTime _awaySince = DateTime.MaxValue;
 
         private sealed class Tile
@@ -246,6 +249,9 @@ namespace Glasleiste
         private const double MediaFull = 250, MediaNarrow = 200, MediaButtons = 146, MediaMini = 90;
         private double _fittedScreen;
 
+        private double Dpi => VisualTreeHelper.GetDpi(this).DpiScaleX; // Skalierung vom Monitor, auf dem die Leiste ist
+        private double ScreenWidth => (_screen.Right - _screen.Left) / Dpi;
+
         /// <summary>
         /// Passen nicht alle Apps auf den Bildschirm, wird zuerst die Musikleiste schmaler:
         /// kürzerer Titel, dann nur noch Cover und Knöpfe, dann nur Cover und Pause.
@@ -255,7 +261,7 @@ namespace Glasleiste
         {
             Bar.UpdateLayout();
             if (Bar.ActualWidth <= 0) return; // noch nie gezeigt: OnSlowTick versucht es wieder
-            _fittedScreen = SystemParameters.PrimaryScreenWidth;
+            _fittedScreen = ScreenWidth;
             double other = NaturalWidth() - MediaPill.ActualWidth - _tiles.Count * (TileSize + 2 * TileGap);
             double free = _fittedScreen - 2 * EdgeSpace - other - _tiles.Count * (FullTileSize + 2 * TileGap);
 
@@ -300,7 +306,7 @@ namespace Glasleiste
             FitContent();
             if (Bar.ActualWidth <= 0) return;
             double natural = NaturalWidth();
-            double w = Math.Ceiling(Math.Max(natural, Math.Min(natural + 2 * SideReserve, SystemParameters.PrimaryScreenWidth)));
+            double w = Math.Ceiling(Math.Max(natural, Math.Min(natural + 2 * SideReserve, ScreenWidth)));
             if (Math.Abs(Width - w) > 0.5) Width = w;
             Reposition();
         }
@@ -970,19 +976,15 @@ namespace Glasleiste
         private void ShowPreview(Tile tile, List<AppWindow> wins)
         {
             ClosePreview();
-            var src = PresentationSource.FromVisual(this);
-            if (src?.CompositionTarget == null) return;
-            var toDip = src.CompositionTarget.TransformFromDevice;
-            Point centerPx = tile.Root.PointToScreen(new Point(TileSize / 2, 0));
-            Point barTopPx = Bar.PointToScreen(new Point(0, 0));
-            Point anchor = toDip.Transform(new Point(centerPx.X, barTopPx.Y));
+            if (PresentationSource.FromVisual(this) == null) return;
+            var anchor = new Point(tile.Root.PointToScreen(new Point(TileSize / 2, 0)).X, Bar.PointToScreen(new Point(0, 0)).Y);
 
             _preview = new PreviewWindow();
             _previewTile = tile;
             _previewAwaySince = DateTime.MaxValue;
             var me = _preview;
             _preview.Closing2 += () => { if (_preview == me) { _preview = null; _previewTile = null; } };
-            _preview.ShowFor(wins, anchor);
+            _preview.ShowFor(wins, anchor, _screen);
         }
 
         private void ClosePreview()
@@ -1115,10 +1117,13 @@ namespace Glasleiste
             Native.SetWindowRgn(_hwnd, rgn, true); // Windows übernimmt die Region
         }
 
+        /// <summary>Unten in die Mitte vom Monitor. In echten Pixeln, weil jeder Monitor anders skaliert sein kann.</summary>
         private void Reposition()
         {
-            Left = (SystemParameters.PrimaryScreenWidth - ActualWidth) / 2;
-            Top = SystemParameters.PrimaryScreenHeight - ActualHeight;
+            if (_hwnd == IntPtr.Zero) return;
+            int w = (int)Math.Round(ActualWidth * Dpi), h = (int)Math.Round(ActualHeight * Dpi);
+            Native.SetWindowPos(_hwnd, IntPtr.Zero, _screen.Left + (_screen.Right - _screen.Left - w) / 2, _screen.Bottom - h, 0, 0,
+                Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
             Dispatcher.BeginInvoke(DispatcherPriority.Render, new Action(() => { SyncGlass(); UpdateRegion(); }));
         }
 
@@ -1155,10 +1160,14 @@ namespace Glasleiste
 
         private void UpdateGlow()
         {
-            if (_hiddenForFullscreen || !_barShown || !Native.GetCursorPos(out var c)) return;
-            UpdateAutoHide(c);
+            if (!_barShown || !Native.GetCursorPos(out var c)) return;
+            var here = Native.MonitorAt(c);
+            if (here.Right <= here.Left) return; // gerade kein Monitor da, z. B. im Ruhezustand
+            UpdateAutoHide(c, here);
             CheckPreview(c);
-            if (!_revealed) return;
+            // Nahe am unteren Rand öfter nachsehen, damit die Leiste sofort kommt
+            int far = c.Y >= here.Bottom - 60 ? 30 : 200;
+            if (!_revealed) { LookEvery(far); return; }
             Point local;
             try { local = Bar.PointFromScreen(new Point(c.X, c.Y)); }
             catch { return; }
@@ -1170,8 +1179,7 @@ namespace Glasleiste
             double target = Math.Max(0, 1 - dist / 120);
 
             // In der Nähe flüssig (ca. 60 mal pro Sekunde), weit weg nur 5 mal pro Sekunde
-            var wanted = TimeSpan.FromMilliseconds(dist < 200 || _preview != null ? 16 : 200);
-            if (_glowTimer.Interval != wanted) _glowTimer.Interval = wanted;
+            LookEvery(dist < 200 || _preview != null ? 16 : far);
 
             if (target <= 0 && _rimOpacity <= 0 && _rimTarget <= 0) return;
             if (App.Settings.GlowStrength <= 0.01) { _rimTarget = 0; return; }
@@ -1186,6 +1194,12 @@ namespace Glasleiste
             GlowBrush.GradientOrigin = g2;
         }
 
+        private void LookEvery(int ms)
+        {
+            var wanted = TimeSpan.FromMilliseconds(ms);
+            if (_glowTimer.Interval != wanted) _glowTimer.Interval = wanted;
+        }
+
         // ================= Ausblenden und Aufploppen (wie beim Mac) =================
 
         private bool AnythingOpen => VolumePopup.IsOpen || SettingsPopup.IsOpen || CalendarPopup.IsOpen || _openMenus > 0 || _dragging || _preview != null;
@@ -1194,45 +1208,72 @@ namespace Glasleiste
 
         private void UpdateDesktopState() => _onDesktop = WindowTracker.IsDesktopActive() ?? _onDesktop;
 
-        private void UpdateAutoHide(Native.POINT c)
+        /// <param name="c">Wo die Maus ist</param>
+        /// <param name="here">Der Monitor, auf dem sie ist</param>
+        private void UpdateAutoHide(Native.POINT c, Native.RECT here)
         {
-            var screen = System.Windows.Forms.Screen.PrimaryScreen?.Bounds;
-            if (screen is not { } s) return;
-
-            if (!App.Settings.AutoHide)
+            // Unten am Rand ploppt die Leiste auf, auf jedem Monitor. Es gibt nur eine, sie zieht dafür um.
+            bool elsewhere = !here.Equals(_screen);
+            if (AtBottomEdge(c, here) && (elsewhere ? !AnythingOpen : !_revealed))
             {
-                if (!_revealed) Reveal();
+                if (elsewhere) MoveTo(here);
+                Reveal();
                 return;
             }
 
-            // Auf dem Desktop bleibt die Leiste dauerhaft da, in Apps versteckt sie sich
-            if (_onDesktop)
-            {
-                _awaySince = DateTime.MaxValue;
-                if (!_revealed) Reveal();
-                return;
-            }
-
-            bool onScreen = c.X >= s.Left && c.X < s.Right;
+            // Auf dem Desktop bleibt sie auf dem Hauptmonitor dauerhaft da, in Apps versteckt sie sich
+            var main = Native.MainMonitor;
+            bool stays = (_onDesktop || !App.Settings.AutoHide) && !IsFullscreen(main);
             if (!_revealed)
             {
-                // Unten am Rand: aufploppen
-                if (onScreen && c.Y >= s.Bottom - 2) Reveal();
-                // Nahe am Rand öfter nachsehen, damit es sofort reagiert
-                var wanted = TimeSpan.FromMilliseconds(onScreen && c.Y >= s.Bottom - 60 ? 30 : 200);
-                if (_glowTimer.Interval != wanted) _glowTimer.Interval = wanted;
+                if (_sliding) return;
+                if (!_screen.Equals(main)) MoveTo(main); // wieder nach Hause
+                if (stays) Reveal();
                 return;
             }
+            if (stays && _screen.Equals(main)) { _awaySince = DateTime.MaxValue; return; }
 
             // Ist die Maus weg von der Leiste? Dann nach kurzer Zeit wieder verstecken
             Point local;
             try { local = Bar.PointFromScreen(new Point(c.X, c.Y)); } catch { return; }
             double dx = Math.Max(0, Math.Max(-local.X, local.X - Bar.ActualWidth));
             double dy = Math.Max(0, -local.Y);
-            bool near = Math.Sqrt(dx * dx + dy * dy) < 50 || (onScreen && c.Y >= s.Bottom - 2);
+            bool near = !elsewhere && (Math.Sqrt(dx * dx + dy * dy) < 50 || c.Y >= here.Bottom - 2);
             if (near || AnythingOpen) { _awaySince = DateTime.MaxValue; return; }
             if (_awaySince == DateTime.MaxValue) _awaySince = DateTime.Now;
             else if ((DateTime.Now - _awaySince).TotalMilliseconds > 700) Conceal();
+        }
+
+        private bool AtBottomEdge(Native.POINT c, Native.RECT here)
+        {
+            if (c.Y < here.Bottom - 2 || IsFullscreen(here)) { _edgeLooks = 0; return false; }
+            // Steht darunter noch ein Monitor, muss die Maus kurz am Rand bleiben. Sonst käme die Leiste bei jedem Wechsel hoch.
+            bool lowest = Native.MonitorAt(new Native.POINT { X = c.X, Y = here.Bottom }).Equals(here);
+            return lowest || ++_edgeLooks > 5;
+        }
+
+        /// <summary>Zieht auf einen anderen Monitor um, ohne dass man die Leiste dabei sieht.</summary>
+        private void MoveTo(Native.RECT monitor)
+        {
+            Vanish();
+            _screen = monitor;
+            Reposition(); // zuerst umziehen: danach gilt die Skalierung vom neuen Monitor
+            UpdateFullscreenHiding();
+            FitWindow();
+        }
+
+        /// <summary>Sofort weg, ohne Bewegung.</summary>
+        private void Vanish()
+        {
+            ClosePreview();
+            _slide++;
+            _revealed = _sliding = false;
+            _awaySince = DateTime.MaxValue;
+            _rimTarget = 0;
+            SlideT.BeginAnimation(TranslateTransform.YProperty, null);
+            SlideT.Y = ActualHeight + 4;
+            _glass.Park();
+            UpdateRegion();
         }
 
         private void Reveal()
@@ -1240,11 +1281,7 @@ namespace Glasleiste
             if (_revealed) return;
             _revealed = true;
             _awaySince = DateTime.MaxValue;
-            var anim = new DoubleAnimation(0, TimeSpan.FromMilliseconds(280)) { EasingFunction = new BackEase { Amplitude = 0.35, EasingMode = EasingMode.EaseOut } };
-            anim.Completed += (_, _) => { _sliding = false; if (_revealed) SyncGlass(); UpdateRegion(); };
-            _sliding = true;
-            StartAnimating();
-            SlideT.BeginAnimation(TranslateTransform.YProperty, anim);
+            Slide(0, 280, new BackEase { Amplitude = 0.35, EasingMode = EasingMode.EaseOut });
         }
 
         private void Conceal()
@@ -1254,10 +1291,22 @@ namespace Glasleiste
             _awaySince = DateTime.MaxValue;
             _glass.Park();
             _rimTarget = 0;
-            StartAnimating();
-            var anim = new DoubleAnimation(ActualHeight + 4, TimeSpan.FromMilliseconds(220)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn } };
-            anim.Completed += (_, _) => { _sliding = false; UpdateRegion(); };
+            Slide(ActualHeight + 4, 220, new CubicEase { EasingMode = EasingMode.EaseIn });
+        }
+
+        private void Slide(double y, int ms, IEasingFunction ease)
+        {
+            int slide = ++_slide;
+            var anim = new DoubleAnimation(y, TimeSpan.FromMilliseconds(ms)) { EasingFunction = ease };
+            anim.Completed += (_, _) =>
+            {
+                if (slide != _slide) return;
+                _sliding = false;
+                SyncGlass();
+                UpdateRegion();
+            };
             _sliding = true;
+            StartAnimating();
             SlideT.BeginAnimation(TranslateTransform.YProperty, anim);
         }
 
@@ -1352,7 +1401,9 @@ namespace Glasleiste
             CheckFullscreen();
             UpdateDesktopState(); // auch wenn Fenster minimiert werden, ohne dass Windows Bescheid sagt
             if (_tick % 2 == 0) UpdateRunningDots();
-            if (_fittedScreen != SystemParameters.PrimaryScreenWidth) FitWindow(); // andere Auflösung, oder die Leiste war beim Start versteckt
+            // Andere Auflösung, Monitor abgezogen, oder die Leiste war beim Start versteckt
+            var screen = Native.MonitorAt(_screen.Center);
+            if (screen.Right > screen.Left && (!screen.Equals(_screen) || _fittedScreen != ScreenWidth)) { _screen = screen; FitWindow(); }
             if (_tick % 3 == 0 && !VolumePopup.IsOpen) UpdateVolumeIcon();
         }
 
@@ -1363,11 +1414,16 @@ namespace Glasleiste
             ClockDate.Text = now.ToString("dd.MM.yyyy");
         }
 
+        private Native.RECT? _fullscreen; // Fläche der App, die gerade ohne Rahmen vorne ist (Spiel, Film)
+
+        /// <summary>Füllt diese App den Monitor ganz aus? Dort stört die Leiste nicht, auf den anderen Monitoren geht sie weiter.</summary>
+        private bool IsFullscreen(Native.RECT monitor) => _fullscreen is { } area && area.Contains(monitor);
+
         private void CheckFullscreen()
         {
-            bool full = false;
+            _fullscreen = null;
             IntPtr fg = Native.GetForegroundWindow();
-            if (fg != IntPtr.Zero && fg != _hwnd && fg != Native.GetShellWindow() && fg != Native.GetDesktopWindow())
+            if (fg != IntPtr.Zero && fg != _hwnd && fg != Native.GetShellWindow() && fg != Native.GetDesktopWindow() && Native.GetWindowRect(fg, out var r))
             {
                 var cls = new StringBuilder(64);
                 Native.GetClassName(fg, cls, cls.Capacity);
@@ -1376,26 +1432,23 @@ namespace Glasleiste
                 const long WS_CAPTION = 0x00C00000;
                 long style = Native.GetWindowLongPtr(fg, -16 /* GWL_STYLE */).ToInt64();
                 bool hasCaption = (style & WS_CAPTION) == WS_CAPTION;
-                if (name != "Progman" && name != "WorkerW" && !Native.IsZoomed(fg) && !hasCaption && Native.GetWindowRect(fg, out var r))
-                {
-                    var screen = System.Windows.Forms.Screen.PrimaryScreen?.Bounds;
-                    if (screen is { } s)
-                        full = r.Left <= s.Left && r.Top <= s.Top && r.Right >= s.Right && r.Bottom >= s.Bottom;
-                }
+                if (name != "Progman" && name != "WorkerW" && !Native.IsZoomed(fg) && !hasCaption) _fullscreen = r;
                 // Windows sagt selbst Bescheid bei Spielen im exklusiven Vollbild und Präsentationen
-                if (Native.SHQueryUserNotificationState(out int quns) == 0 && (quns == 3 || quns == 4)) full = true;
+                if (Native.SHQueryUserNotificationState(out int quns) == 0 && (quns == 3 || quns == 4)) _fullscreen = Native.MonitorAt(r.Center);
             }
+            UpdateFullscreenHiding();
+        }
 
-            if (full && !_hiddenForFullscreen)
-            {
-                _hiddenForFullscreen = true;
-                if (_barShown) { Hide(); _glass.Hide(); }
-            }
-            else if (!full && _hiddenForFullscreen)
-            {
-                _hiddenForFullscreen = false;
-                if (_barShown) { _glass.Show(); Show(); Reposition(); }
-            }
+        /// <summary>Auf dem Monitor mit der Vollbild-App ist auch das Fenster der Leiste weg, damit es Spiele nicht bremst.</summary>
+        private void UpdateFullscreenHiding()
+        {
+            bool hide = IsFullscreen(_screen);
+            if (hide == _hiddenForFullscreen) return;
+            _hiddenForFullscreen = hide;
+            if (hide) Vanish();
+            if (!_barShown) return;
+            if (hide) { Hide(); _glass.Hide(); }
+            else { _glass.Show(); Show(); Reposition(); }
         }
 
         // ================= Einstellungen =================

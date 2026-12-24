@@ -325,8 +325,10 @@ namespace Glasleiste
         public static IntPtr LastForeground { get; private set; }
         public static event Action? ForegroundChanged;
 
+        private static Native.POINT _foregroundAt; // wo die Maus war, als das vorderste Fenster nach vorne kam
+
         /// <summary>
-        /// Ist gerade der Desktop vorne (und keine App)?
+        /// Ist gerade auf dem Hauptmonitor der Desktop vorne (und keine App)?
         /// null = nicht eindeutig, z. B. weil nur das Startmenü offen ist: dann bleibt alles wie vorher.
         /// </summary>
         public static bool? IsDesktopActive()
@@ -334,7 +336,13 @@ namespace Glasleiste
             var cls = new StringBuilder(128);
             GetClassName(LastForeground, cls, cls.Capacity);
             string name = cls.ToString();
-            if (name is "Progman" or "WorkerW") return true;
+            if (name is "Progman" or "WorkerW")
+            {
+                // Der Desktop geht über alle Monitore. Ein Klick auf einem Nebenmonitor zählt nur,
+                // wenn auf dem Hauptmonitor an der Stelle der Leiste auch der Desktop zu sehen ist.
+                var main = Native.MainMonitor;
+                return main.Contains(_foregroundAt) || IsDesktopVisibleAt(new Native.POINT { X = main.Center.X, Y = main.Bottom - 40 });
+            }
 
             // Startmenü, Suche, Alt+Tab und Infobereich gehören zu Windows und sind keine App
             bool shell = name is "Windows.UI.Core.CoreWindow" or "XamlExplorerHostIslandWindow"
@@ -346,6 +354,23 @@ namespace Glasleiste
             return shell ? null : false;
         }
 
+        /// <summary>Liegt an dieser Stelle der Desktop ganz vorne, oder ist ein Fenster davor?</summary>
+        private static bool IsDesktopVisibleAt(Native.POINT p)
+        {
+            var apps = new HashSet<IntPtr>();
+            foreach (var w in Snapshot()) if (!w.IsOverlay) apps.Add(w.Hwnd);
+            bool desktop = true;
+            EnumWindows((h, _) => // Windows zählt die Fenster von vorne nach hinten auf
+            {
+                if (!IsWindowVisible(h) || IsIconic(h) || !Native.GetWindowRect(h, out var r) || !r.Contains(p)) return true;
+                var cls = new StringBuilder(16);
+                GetClassName(h, cls, cls.Capacity);
+                desktop = cls.ToString() is "Progman" or "WorkerW";
+                return !desktop && !apps.Contains(h);
+            }, IntPtr.Zero);
+            return desktop;
+        }
+
         public static void StartWatchingForeground()
         {
             _proc = (_, _, hwnd, _, _, _, _) =>
@@ -353,11 +378,13 @@ namespace Glasleiste
                 GetWindowThreadProcessId(hwnd, out uint pid);
                 if (pid == OwnPid) return; // Klicks auf die Leiste zählen nicht
                 LastForeground = hwnd;
+                Native.GetCursorPos(out _foregroundAt);
                 ForegroundChanged?.Invoke();
             };
             // EVENT_SYSTEM_FOREGROUND, WINEVENT_OUTOFCONTEXT: kostet nichts, Windows meldet sich nur bei Wechsel
             SetWinEventHook(3, 3, IntPtr.Zero, _proc, 0, 0, 0);
             LastForeground = Native.GetForegroundWindow();
+            Native.GetCursorPos(out _foregroundAt);
         }
     }
 }
